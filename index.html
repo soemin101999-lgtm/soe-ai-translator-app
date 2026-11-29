@@ -321,6 +321,54 @@
     const API_BASE = "https://soe-ai-translator-app.onrender.com";
     const MAX_VIDEO_MB = 100;
 
+    /* ---------- အသုံးပြုသူ ID (Admin စာရင်းအတွက်၊ ဖုန်းတစ်လုံးစီ ကွဲပြားစေရန်) ---------- */
+    function getClientId() {
+      try {
+        let id = localStorage.getItem("soe_cid");
+        if (!id) {
+          id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+          localStorage.setItem("soe_cid", id);
+        }
+        return id;
+      } catch (e) { return ""; }
+    }
+
+    /* ---------- လျှို့ဝှက် Admin ဝင်ပေါက် ----------
+       ခေါင်းစဉ် "SOE AI TRANSLATOR" ကို ၃ စက္ကန့်အတွင်း ၅ ခါ ဆက်တိုက်နှိပ်ပါ။
+       ပထမအကြိမ် key တောင်းမယ်၊ ဖုန်းထဲမှာ မှတ်ထားပြီး နောက်တစ်ခါ တန်းဝင်မယ်။
+       (key ကို ဒီဖိုင်ထဲ မရေးထားပါ၊ ဘယ်သူမှ source ကြည့်ပြီး မမြင်နိုင်ပါ) */
+    (function adminSecretEntry() {
+      const title = document.querySelector("header h1");
+      if (!title) return;
+      let taps = 0, timer = null;
+      title.style.userSelect = "none";
+      title.addEventListener("click", () => {
+        taps++;
+        clearTimeout(timer);
+        timer = setTimeout(() => { taps = 0; }, 3000);
+        if (taps < 5) return;
+        taps = 0;
+        let key = "";
+        try { key = localStorage.getItem("soe_admin_key") || ""; } catch (e) {}
+        if (!key) {
+          key = (prompt("Admin key ရိုက်ပါ") || "").trim();
+          if (!key) return;
+          try { localStorage.setItem("soe_admin_key", key); } catch (e) {}
+        }
+        window.open(`${API_BASE}/admin?key=${encodeURIComponent(key)}`, "_blank");
+      });
+      // key မှားလို့ သိမ်းထားတာ ပြန်ဖျက်ချင်ရင် ခေါင်းစဉ်ကို ၁၀ စက္ကန့် ဖိထားပါ
+      let hold = null;
+      title.addEventListener("touchstart", () => {
+        hold = setTimeout(() => {
+          try { localStorage.removeItem("soe_admin_key"); } catch (e) {}
+          alert("သိမ်းထားတဲ့ Admin key ကို ဖျက်လိုက်ပါပြီ။");
+        }, 10000);
+      }, { passive: true });
+      ["touchend", "touchcancel", "touchmove"].forEach((ev) =>
+        title.addEventListener(ev, () => clearTimeout(hold), { passive: true }));
+    })();
+
     /* ---------- Wake up Render server early ---------- */
     fetch(`${API_BASE}/`, { mode: "no-cors" }).catch(() => {});
 
@@ -633,6 +681,7 @@
         fd.append("sourceLanguage", document.getElementById("sourceLang").value);
         fd.append("targetLanguage", document.getElementById("targetLang").value);
         fd.append("voice", document.getElementById("voiceSelect").value);
+        fd.append("clientId", getClientId());
 
         const res = await fetch(`${API_BASE}/api/translate`, { method: "POST", body: fd });
         const data = await res.json();
