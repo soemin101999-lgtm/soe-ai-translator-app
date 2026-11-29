@@ -13,8 +13,19 @@ import crypto from "node:crypto";
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-app.use(cors());
+// ALLOWED_ORIGIN ထည့်ထားရင် အဲဒီ website ကပဲ လက်ခံ (မထည့်ရင် အရင်အတိုင်း)
+app.use(cors(process.env.ALLOWED_ORIGIN ? { origin: process.env.ALLOWED_ORIGIN.split(",") } : undefined));
 app.use(express.json({ limit: "10mb" }));
+
+// APP_SECRET ထည့်ထားရင် x-app-secret header တူမှ /api/* သုံးခွင့်ပေး (မထည့်ရင် စစ်မည်မဟုတ်)
+app.use("/api", (req, res, next) => {
+  const secret = process.env.APP_SECRET;
+  if (!secret || req.method === "OPTIONS") return next();
+  if (req.get("x-app-secret") === secret) return next();
+  // download link ကို <video src> နဲ့ တိုက်ရိုက်ဖွင့်တတ်လို့ query ကိုလည်း လက်ခံ
+  if (req.query.secret === secret) return next();
+  return res.status(401).json({ error: "ခွင့်ပြုချက် မရှိပါ။" });
+});
 
 const apiKey = process.env.GEMINI_API_KEY;
 const groqKey = process.env.GROQ_API_KEY; // အခမဲ့ Whisper (စကားနားထောင်ရန်)
@@ -38,26 +49,36 @@ const TTS_MODELS = [
 ].filter(Boolean);
 
 // ပြန်ဆိုမည့်ဘာသာ (target): မြန်မာ / ထိုင်း / အင်္ဂလိပ် / တရုတ်
+// အသံကို နူးညံ့တဲ့ voice တွေနဲ့ ရွေးထားသည်
 const TARGETS = {
   my: { label: "Myanmar (Burmese)", mm: "my", edge: { male: "my-MM-ThihaNeural", female: "my-MM-NilarNeural" } },
   th: { label: "Thai", mm: "th", edge: { male: "th-TH-NiwatNeural", female: "th-TH-PremwadeeNeural" } },
-  en: { label: "English", mm: "en", edge: { male: "en-US-GuyNeural", female: "en-US-JennyNeural" } },
+  en: { label: "English", mm: "en", edge: { male: "en-US-GuyNeural", female: "en-US-AriaNeural" } },
   zh: { label: "Simplified Chinese (Mandarin)", mm: "zh-CN", edge: { male: "zh-CN-YunxiNeural", female: "zh-CN-XiaoxiaoNeural" } }
 };
 const getTarget = (code) => TARGETS[code] || TARGETS.my;
 
-// အသံတစ်မျိုးတည်း (ယောက်ျား သို့ မိန်းကလေး) — job တစ်ခုလုံး အဲဒီအသံနဲ့ပဲ
-const VOICES = { male: "Charon", female: "Kore" };
+// Gemini အသံ — နူးညံ့သော voice များ (Achernar = soft, Algieba = smooth)
+const VOICES = { male: "Algieba", female: "Achernar" };
 const normalizeVoice = (v) => (v === "female" ? "female" : "male");
+
+// နူးညံ့စေရန် Edge အသံ ညှိချက် (Render env ထဲက EDGE_RATE / EDGE_PITCH နဲ့ ပြောင်းလို့ရ)
+// rate နည်းနည်းနှေး၊ pitch နည်းနည်းနိမ့် = ပိုနူးညံ့
+const EDGE_RATE = process.env.EDGE_RATE || "-6%";
+const EDGE_PITCH = process.env.EDGE_PITCH || "-2Hz";
+// Gemini TTS အတွက် ပုံစံညွှန်ကြားချက်
+const GEMINI_STYLE = "Say this in a soft, gentle, warm and calm voice, like a kind storyteller: ";
 
 const MAX_VIDEO_SECONDS = 7 * 60;
 const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
 const TTS_SAMPLE_RATE = 24000;
 const MAX_TEMPO = 1.6;                 // အသံမပျက်စေဘဲ အများဆုံး မြန်နိုင်သည့်နှုန်း
 const GEMINI_TIMEOUT_MS = 90 * 1000;   // Gemini တစ်ခါခေါ်တာ ၉၀ စက္ကန့်ထက် မကြာစေရ
-const TTS_CONCURRENCY = 2;             // Edge TTS တည်ငြိမ်စေရန်
-// TTS_PRIORITY=gemini ထားရင် Gemini အသံတစ်မျိုးတည်းသုံး၊ မဟုတ်ရင် Edge တစ်မျိုးတည်းသုံး (ရောမသုံးပါ)
-// (နာမည်အသစ် TTS_ENGINE သုံးထားလို့ Render ထဲက TTS_PRIORITY အဟောင်းက သက်ရောက်မှု မရှိတော့ပါ)
+const TTS_CONCURRENCY = Number(process.env.TTS_CONCURRENCY) || 4; // အရင် ၂ → ၄ (မြန်စေရန်)
+const MAX_ACTIVE_JOBS = Number(process.env.MAX_ACTIVE_JOBS) || 2;  // တပြိုင်နက် လုပ်နိုင်သည့် job
+const EDGE_CHUNK = 800;                // Edge အတွက် chunk ကြီးလိုက်ရင် request နည်း
+const GEMINI_CHUNK = 450;
+// TTS_ENGINE=gemini ထားရင် Gemini အသံတစ်မျိုးတည်းသုံး၊ မဟုတ်ရင် Edge တစ်မျိုးတည်းသုံး (ရောမသုံးပါ)
 const TTS_PRIORITY = (process.env.TTS_ENGINE || "edge").toLowerCase();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -158,7 +179,7 @@ async function geminiTtsChunk(text, voiceKey) {
       try {
         const response = await ai.models.generateContent({
           model,
-          contents: [{ role: "user", parts: [{ text }] }],
+          contents: [{ role: "user", parts: [{ text: GEMINI_STYLE + text }] }],
           config: {
             responseModalities: ["AUDIO"],
             speechConfig: {
@@ -175,7 +196,7 @@ async function geminiTtsChunk(text, voiceKey) {
       } catch (err) {
         console.error(`TTS ${model} attempt ${attempt + 1} failed:`, err.message);
         if (attempt === 1) errors.push(`${model}: ${shortError(err)}`);
-        await sleep(2000);
+        await sleep(1000);
       }
     }
   }
@@ -183,15 +204,23 @@ async function geminiTtsChunk(text, voiceKey) {
 }
 
 /* ---------------- အခမဲ့ အသံ (Microsoft Edge TTS) ---------------- */
-function escapeXml(t) {
-  return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+// SSML ကို ပျက်စေတတ်တဲ့ & < > ကို ဖယ် (library က ကိုယ်တိုင် escape လုပ်သည့် version တွေမှာ နှစ်ထပ်မဖြစ်စေရန်)
+function sanitizeForEdge(t) {
+  return t.replace(/[&<>]/g, " ");
 }
+
+// raw PCM format ရှိရင် ffmpeg မလိုတော့ဘဲ မြန်သည်။ မရှိတဲ့ version ဆိုရင် webm နဲ့ အရင်လိုလုပ်
+const EDGE_RAW = OUTPUT_FORMAT.RAW_24KHZ_16BIT_MONO_PCM;
 
 async function edgeTtsChunk(text, voiceKey, dir, idx, target) {
   const tts = new MsEdgeTTS();
   const edgeVoices = getTarget(target).edge;
-  await tts.setMetadata(edgeVoices[voiceKey] || edgeVoices.male, OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS);
-  const { audioStream } = await tts.toStream(escapeXml(text));
+  await tts.setMetadata(
+    edgeVoices[voiceKey] || edgeVoices.male,
+    EDGE_RAW || OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS
+  );
+  // rate / pitch ကို နူးညံ့အောင် ညှိ (library version အဟောင်းဆိုရင် ဒီ option ကို လျစ်လျူရှုမည်)
+  const { audioStream } = await tts.toStream(sanitizeForEdge(text), { rate: EDGE_RATE, pitch: EDGE_PITCH });
   const bufs = [];
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error("Edge TTS အချိန်ကြာလွန်းသည်")), 40000);
@@ -203,6 +232,10 @@ async function edgeTtsChunk(text, voiceKey, dir, idx, target) {
   });
   const audio = Buffer.concat(bufs);
   if (audio.length < 200) throw new Error("Edge TTS မှ အသံ ပြန်မလာပါ။");
+
+  if (EDGE_RAW) {
+    return { pcm: audio, rate: TTS_SAMPLE_RATE };
+  }
   const inFile = path.join(dir, `edge-${idx}.webm`);
   const outFile = path.join(dir, `edge-${idx}.pcm`);
   fs.writeFileSync(inFile, audio);
@@ -223,7 +256,7 @@ async function synthChunk(engine, text, voiceKey, dir, idx, target) {
     } catch (err) {
       lastErr = err;
       console.error(`Edge TTS attempt ${attempt + 1} failed:`, err.message);
-      await sleep(800);
+      await sleep(500);
     }
   }
   throw lastErr;
@@ -267,9 +300,9 @@ function cleanNarration(text) {
 }
 
 // အသံတစ်မျိုးတည်းနဲ့ ဖတ်မည့် အပိုင်းများ
-function buildSegments(scriptText, voice) {
+function buildSegments(scriptText, voice, maxLen) {
   const voiceKey = normalizeVoice(voice);
-  return splitForTts(cleanNarration(scriptText), 450).map((text) => ({ voiceKey, text }));
+  return splitForTts(cleanNarration(scriptText), maxLen).map((text) => ({ voiceKey, text }));
 }
 
 /* ---------------- diagnostic ---------------- */
@@ -379,10 +412,11 @@ async function groqTranscribe(filePath, sourceLanguage) {
   return String(data.text || "").trim();
 }
 
+// MyMemory က query တစ်ခုကို ၅၀၀ byte ပဲ လက်ခံလို့ chunk ကို သေးသေးထား (မြန်မာ/ထိုင်း/တရုတ်စာ ၃ byte/လုံး)
 async function myMemoryTranslate(text, sourceLanguage, targetLanguage = "my") {
   const from = sourceLanguage === "auto" ? "Autodetect" : sourceLanguage === "zh" ? "zh-CN" : sourceLanguage;
   const out = [];
-  for (const chunk of splitForTts(text, 450)) {
+  for (const chunk of splitForTts(text, 150)) {
     const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(chunk) +
       "&langpair=" + encodeURIComponent(from + "|" + getTarget(targetLanguage).mm);
     const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -397,8 +431,8 @@ async function myMemoryTranslate(text, sourceLanguage, targetLanguage = "my") {
 async function translateTranscript(transcript, sourceLanguage, targetLanguage = "my") {
   const T = getTarget(targetLanguage).label;
   const prompt =
-    `Translate the following ${languageLabel(sourceLanguage)} transcript into natural, soft, and clear ${T}, ` +
-    `suitable for smooth voice narration. ` +
+    `Translate the following ${languageLabel(sourceLanguage)} transcript into natural, soft, gentle, and clear ${T}, ` +
+    `suitable for smooth, warm voice narration. ` +
     `Output ONLY ${T}. Do not include the original language, romanization, speaker labels, tags, notes or quotes. ` +
     `Write one sentence per line:\n\n${transcript}`;
   try {
@@ -409,12 +443,15 @@ async function translateTranscript(transcript, sourceLanguage, targetLanguage = 
   }
 }
 
+// Whisper က တိတ်ဆိတ်တဲ့နေရာမှာ ထုတ်တတ်တဲ့ အတုစာသား
+const WHISPER_GHOSTS = /^(thank you\.?|thanks for watching\.?|thanks\.?|bye\.?|you)$/i;
+
 async function speechToTranslation(audioPath, audioBase64, opts, job) {
   if (groqKey) {
     try {
       setJob(job, { progress: 20, message: "AI က စကားကို နားထောင်နေပါသည်..." });
       const transcript = await groqTranscribe(audioPath, opts.sourceLanguage);
-      if (transcript.length < 2) {
+      if (transcript.length < 2 || WHISPER_GHOSTS.test(transcript)) {
         throw Object.assign(new Error("ဗီဒီယိုထဲတွင် စကားပြောသံ မတွေ့ပါ။"), { noSpeech: true });
       }
       setJob(job, { progress: 28, message: "ဘာသာပြန်နေပါသည်..." });
@@ -428,7 +465,7 @@ async function speechToTranslation(audioPath, audioBase64, opts, job) {
   const T = getTarget(opts.targetLanguage).label;
   const prompt =
     `Listen carefully to this audio (spoken language: ${languageLabel(opts.sourceLanguage)}). ` +
-    `Translate everything that is spoken into natural, soft, and clear ${T}, suitable for smooth voice narration. ` +
+    `Translate everything that is spoken into natural, soft, gentle, and clear ${T}, suitable for smooth, warm voice narration. ` +
     `Output ONLY ${T}. Do not include the original language, romanization, speaker labels, tags, timestamps, notes or quotes. ` +
     `Write one sentence per line. ` +
     `If there is no speech, return exactly: NO_SPEECH`;
@@ -442,10 +479,11 @@ async function speechToTranslation(audioPath, audioBase64, opts, job) {
 }
 
 async function processJob(job, file, opts) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "soe-job-"));
+  let dir = null;
   const t0 = Date.now();
   const lap = (name) => console.log(`[job ${job.id.slice(0, 6)}] ${name}: ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "soe-job-"));
     setJob(job, { status: "processing", progress: 3, message: "ဗီဒီယိုကို စစ်ဆေးနေပါသည်..." });
     const info = await probeVideo(file.path);
     if (!info.hasVideo || !info.duration) throw new Error("ဗီဒီယိုဖိုင်ကို ဖတ်၍မရပါ။");
@@ -459,6 +497,7 @@ async function processJob(job, file, opts) {
     const audioPath = path.join(dir, "audio.mp3");
     await runFfmpeg(["-i", file.path, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", audioPath]);
     const audioBase64 = fs.readFileSync(audioPath).toString("base64");
+    lap("extract audio");
 
     // 2) စကားနားထောင်ပြီး ဘာသာပြန် (ဘာသာတစ်မျိုးတည်း)
     const rawTranslation = await speechToTranslation(audioPath, audioBase64, opts, job);
@@ -466,7 +505,9 @@ async function processJob(job, file, opts) {
     lap("speech→translated");
 
     // 3) အသံတစ်မျိုးတည်းနဲ့ အသံဖန်တီး
-    const segments = buildSegments(translated, opts.voice);
+    const primary = TTS_PRIORITY === "gemini" ? "gemini" : "edge";
+    const secondary = primary === "gemini" ? "edge" : "gemini";
+    const segments = buildSegments(translated, opts.voice, primary === "edge" ? EDGE_CHUNK : GEMINI_CHUNK);
     if (!segments.length) {
       throw new Error("ဘာသာပြန်စာသားမှ အသံဖန်တီးရန် စာကြောင်း မတွေ့ပါ။");
     }
@@ -499,10 +540,8 @@ async function processJob(job, file, opts) {
       return parts;
     };
 
-    // ပုံသေ Edge (အခမဲ့)။ TTS_PRIORITY=gemini ဆိုရင် Gemini အရင်။
+    // ပုံသေ Edge (အခမဲ့)။ TTS_ENGINE=gemini ဆိုရင် Gemini အရင်။
     // တစ်ခုမရရင် job တစ်ခုလုံးကို တခြား engine နဲ့ အစကပြန်လုပ် (အသံပုံစံ မရောစေရန်)
-    const primary = TTS_PRIORITY === "gemini" ? "gemini" : "edge";
-    const secondary = primary === "gemini" ? "edge" : "gemini";
     let pcmParts;
     try {
       pcmParts = await runTts(primary);
@@ -585,13 +624,33 @@ async function processJob(job, file, opts) {
   }
 }
 
-app.post("/api/translate", upload.single("video"), (req, res) => {
+// multer error (ဖိုင်ကြီးလွန်း စသည်) ကို JSON နဲ့ ပြန်ပေး
+function handleUpload(req, res, next) {
+  upload.single("video")(req, res, (err) => {
+    if (err) {
+      const msg = err.code === "LIMIT_FILE_SIZE"
+        ? "ဖိုင်က ၃၀၀MB ထက် ကြီးနေပါသည်။"
+        : "Upload မအောင်မြင်ပါ။";
+      return res.status(400).json({ error: msg });
+    }
+    next();
+  });
+}
+
+app.post("/api/translate", handleUpload, (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: "Video ဖိုင် မပါပါ။" });
   }
   if (!ai && !groqKey) {
     safeRm(req.file.path);
     return res.status(500).json({ error: "Render Environment ထဲတွင် GROQ_API_KEY သို့မဟုတ် GEMINI_API_KEY မရှိသေးပါ။" });
+  }
+
+  // တပြိုင်နက် job များလွန်းရင် server မပျက်စေရန် ငြင်းပယ်
+  const activeJobs = [...jobs.values()].filter((j) => j.status === "queued" || j.status === "processing").length;
+  if (activeJobs >= MAX_ACTIVE_JOBS) {
+    safeRm(req.file.path);
+    return res.status(429).json({ error: "အလုပ်များနေပါသည်။ ခဏနေပြီး ပြန်စမ်းပါ။" });
   }
 
   const jobId = crypto.randomUUID();
