@@ -1,387 +1,753 @@
 <!DOCTYPE html>
 <html lang="my">
 <head>
-<meta name="monetag" content="...">
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0b1e">
-<meta name="color-scheme" content="dark">
-<link rel="manifest" href="./manifest.json">
-<title>SOE AI TRANSLATOR</title>
-<style>
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-[hidden]{display:none!important}
-:root{--bg:#070914;--card:rgba(255,255,255,.05);--line:rgba(255,255,255,.09);--ink:#eef0ff;--mute:#8c92b8;--g1:#7c5cff;--g2:#5ec8f0;--ok:#6ee7a0;--err:#ff8a8a;--gold:#f5c542}
-html{background:var(--bg)}
-body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.65 "Noto Sans Myanmar","Myanmar Text","Myanmar Sangam MN",system-ui,sans-serif;background:radial-gradient(120% 40% at 50% 0,#2a1d5e 0,#0e0d2a 45%,var(--bg) 100%) no-repeat;padding:calc(env(safe-area-inset-top) + 14px) 16px calc(env(safe-area-inset-bottom) + 28px)}
-main{max-width:480px;margin:0 auto}
-.brand{display:flex;gap:10px;align-items:center;margin:6px 0 14px}
-.logo{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--g1),var(--g2));display:grid;place-items:center}
-.brand b{display:block;font:700 15px/1.2 system-ui,sans-serif;letter-spacing:.3px}
-.brand small{color:var(--mute);font-size:11px}
-.ad{display:grid;place-items:center;text-align:center;border:1px dashed var(--gold);border-radius:12px;color:var(--gold);font:700 12px system-ui,sans-serif;background:rgba(255,255,255,.02)}
-.ad span{display:block;font-size:9px;letter-spacing:2px;color:var(--mute);font-weight:400}
-.banner{height:46px;margin-bottom:10px}.box{height:250px;margin:12px auto 0;max-width:300px;width:100%}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px}
-.quota{display:flex;justify-content:space-between;align-items:center;padding:11px 14px;margin-bottom:10px;font-size:14px}
-.quota b{color:var(--ok)}
-.tabs,.seg{display:flex;padding:4px;gap:4px;margin-bottom:10px}
-.tabs button,.seg button{flex:1;border:0;border-radius:10px;padding:9px;font:600 13px inherit;font-family:inherit;color:var(--ink);background:transparent;cursor:pointer}
-.tabs button.on,.seg button.on{background:linear-gradient(135deg,var(--g1),var(--g2));color:#fff}
-.langs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin-bottom:10px}
-.langs label{display:block;font-size:10px;color:var(--mute);padding:6px 12px 0}
-select,textarea{width:100%;border:0;background:transparent;color:var(--ink);font:600 14px inherit;font-family:inherit;padding:2px 12px 8px;appearance:none;-webkit-appearance:none}
-select option{color:#111}
-.langs .card{padding:0}.arrow{color:var(--g2);font-size:18px}
-.drop{display:block;border:1.5px dashed #5b49c9;border-radius:16px;padding:26px 14px;text-align:center;cursor:pointer;background:rgba(124,92,255,.05);margin-bottom:12px}
-.drop input{display:none}
-.up{width:44px;height:44px;margin:0 auto 10px;border-radius:12px;background:linear-gradient(135deg,var(--g1),var(--g2));display:grid;place-items:center}
-.drop b{display:block;word-break:break-all}.drop small{color:var(--mute);font-size:11px}
-.cta{display:block;width:100%;border:0;border-radius:14px;padding:14px;font:700 15px inherit;font-family:inherit;color:#fff;background:linear-gradient(90deg,var(--g1),var(--g2));box-shadow:0 8px 24px rgba(124,92,255,.3);cursor:pointer}
-.cta.ok{background:linear-gradient(90deg,#6ee7a0,#5ccfe0);color:#062;box-shadow:none}
-.cta.ghost{background:var(--card);border:1px solid var(--line);box-shadow:none;color:var(--ink)}
-.cta:disabled{opacity:.45}
-.bonus{display:block;margin:12px auto 0;background:none;border:0;color:var(--gold);font:12px inherit;font-family:inherit;cursor:pointer}
-.msg{text-align:center;font-size:13px;color:var(--mute);margin:10px 0 0;min-height:20px}
-.msg.err{color:var(--err)}.msg.ok{color:var(--ok)}
-textarea{height:120px;resize:none;padding:12px;font-weight:400;font-size:15px}
-.ring{position:relative;width:140px;height:140px;margin:6px auto 8px}
-.ring svg{transform:rotate(-90deg)}
-.ring b{position:absolute;inset:0;display:grid;place-items:center;font:700 32px system-ui,sans-serif}
-.steps{display:grid;gap:8px;margin-top:12px}
-.step{display:flex;gap:10px;align-items:center;padding:11px 14px;font-size:13px;color:var(--mute);border-radius:12px}
-.step i{width:20px;height:20px;border-radius:50%;border:1.5px solid #444a73;flex:none;display:grid;place-items:center;font-style:normal;font-size:12px}
-.step.done{color:var(--ink)}.step.done i{border-color:var(--ok);color:var(--ok)}
-.step.now{color:var(--ink);border-color:var(--g2)}.step.now i{border-color:var(--g2)}
-.player{position:relative;border-radius:16px;overflow:hidden;background:#000}
-.player video{display:block;width:100%;max-height:60vh}
-.pill{position:absolute;left:10px;bottom:46px;background:rgba(0,0,0,.6);border-radius:8px;padding:2px 8px;font-size:11px;pointer-events:none}
-.row2{display:grid;grid-template-columns:3fr 2fr;gap:8px;margin:10px 0}
-.row2 .cta{padding:12px;font-size:13px}
-.txt{padding:12px 14px;font-size:14px;max-height:180px;overflow:auto;white-space:pre-wrap}
-.hint{font-size:12px;color:var(--mute);text-align:center;margin:8px 0 0}
-.modal{position:fixed;inset:0;background:rgba(3,4,12,.82);display:grid;place-items:center;padding:20px;z-index:9}
-.sheet{width:100%;max-width:400px;padding:18px;background:#12132b}
-.sheet h3{margin:0 0 4px;text-align:center;font-size:17px}
-.sheet p.w{margin:0 0 12px;text-align:center;font-size:13px;color:#98a0ff}
-.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
-footer{text-align:center;color:#5d6390;font-size:11px;margin-top:22px}
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SOE AI TRANSLATOR</title>
+
+  <!-- PWA -->
+  <link rel="manifest" href="manifest.json" />
+  <meta name="theme-color" content="#0ea5e9" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
+
+  <!-- Monetag verification meta tag ရှိရင် ဒီနေရာမှာ ထည့်ပါ -->
+
+  <style>
+    :root {
+      --bg: #0f172a; --card: #1e293b; --card-2: #0b1220; --text: #f8fafc;
+      --muted: #94a3b8; --accent: #38bdf8; --accent-2: #22c55e;
+      --danger: #ef4444; --border: #334155;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: linear-gradient(180deg, #090d16 0%, var(--bg) 100%);
+      color: var(--text); min-height: 100vh; padding: 20px 14px 48px;
+    }
+    .container { max-width: 760px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 18px; }
+    header h1 { margin: 0 0 6px; font-size: 1.65rem; color: var(--accent); }
+    header p { margin: 0; color: var(--muted); font-size: 0.92rem; }
+
+    .quota-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 10px; flex-wrap: wrap; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 10px 14px; margin-bottom: 14px; font-size: 0.9rem;
+    }
+    .quota-badge { font-weight: 700; color: var(--accent-2); }
+    .install-btn {
+      display: none; width: 100%; padding: 12px; margin-bottom: 14px;
+      border: 0; border-radius: 10px; background: var(--accent-2);
+      color: #052e16; font-weight: 700; font-size: 0.95rem; cursor: pointer;
+    }
+
+    .reward-btn {
+      display: block; width: 100%; padding: 12px; margin-bottom: 14px;
+      border: 0; border-radius: 10px; background: #f59e0b;
+      color: #1c1003; font-weight: 700; font-size: 0.95rem; cursor: pointer;
+    }
+
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
+      background: var(--card-2); padding: 6px; border-radius: 12px;
+      border: 1px solid var(--border); margin-bottom: 16px;
+    }
+    .tab-btn {
+      padding: 10px 12px; border: none; border-radius: 8px;
+      background: transparent; color: var(--muted); font-weight: 600;
+      cursor: pointer; font-size: 0.95rem;
+    }
+    .tab-btn.active { background: var(--accent); color: #06131f; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 18px;
+      box-shadow: 0 12px 30px rgba(0,0,0,0.28);
+    }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    @media (max-width: 600px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
+
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+    select, input[type="file"], textarea {
+      width: 100%; background: var(--card-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; font-size: 0.95rem;
+    }
+    textarea { min-height: 120px; resize: vertical; }
+    .file-box { margin-bottom: 14px; }
+    .file-info { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
+    .primary-btn {
+      width: 100%; padding: 12px 16px; border: none; border-radius: 10px;
+      background: var(--accent); color: #06131f; font-weight: 700;
+      font-size: 1rem; cursor: pointer;
+    }
+    .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .progress-wrap { margin-top: 16px; display: none; }
+    .progress-bar-bg {
+      width: 100%; height: 10px; background: var(--card-2);
+      border-radius: 999px; overflow: hidden; margin-top: 8px;
+    }
+    .progress-bar-fill {
+      height: 100%; width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      transition: width 0.3s ease;
+    }
+    .status-text { font-size: 0.9rem; margin-top: 6px; }
+    .cold-hint { font-size: 0.82rem; color: #fbbf24; margin-top: 6px; display: none; }
+
+    .ad-box {
+      margin-top: 14px; padding: 10px; border-radius: 12px;
+      background: var(--card-2); border: 1px dashed var(--border);
+      text-align: center; min-height: 275px; display: flex;
+      flex-direction: column; align-items: center; justify-content: center;
+    }
+    .ad-label {
+      font-size: 0.72rem; color: var(--muted); margin-bottom: 6px;
+      text-transform: uppercase; letter-spacing: 0.6px;
+    }
+    .ad-frame { width: 300px; height: 250px; border: 0; overflow: hidden; background: transparent; }
+
+    .ad-strip { margin: 0 auto 14px; text-align: center; }
+    .ad-frame-320 { width: 320px; max-width: 100%; height: 50px; border: 0; overflow: hidden; background: transparent; }
+
+    .error-box {
+      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
+      background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45);
+      color: #fecaca; font-size: 0.9rem; display: none;
+    }
+    .result-box { margin-top: 16px; display: none; }
+    video { width: 100%; border-radius: 12px; background: #000; max-height: 440px; }
+    .actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+    .download-btn {
+      display: inline-block; text-decoration: none; padding: 10px 16px;
+      border-radius: 10px; background: var(--accent-2); color: #052e16;
+      font-weight: 700; font-size: 0.92rem;
+    }
+    .script-box {
+      margin-top: 12px; background: var(--card-2); border: 1px solid var(--border);
+      border-radius: 10px; padding: 12px; white-space: pre-wrap;
+      font-size: 0.9rem; line-height: 1.55;
+    }
+    .copy-btn {
+      margin-top: 8px; padding: 8px 14px; border: 0; border-radius: 8px;
+      background: var(--border); color: var(--text); cursor: pointer; font-size: 0.85rem;
+    }
+    .note { color: var(--muted); font-size: 0.8rem; text-align: center; margin-top: 18px; line-height: 1.6; }
+    .hidden { display: none; }
+
+    /* Reward modal */
+    .modal-bg {
+      display: none; position: fixed; inset: 0; z-index: 50;
+      background: rgba(0,0,0,0.75); align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-bg.show { display: flex; }
+    .modal {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 16px; width: 100%; max-width: 360px; text-align: center;
+    }
+    .modal h3 { margin: 0 0 6px; font-size: 1.05rem; }
+    .modal p { margin: 0 0 10px; color: var(--muted); font-size: 0.85rem; }
+    .modal .ad-frame { margin: 0 auto; display: block; max-width: 100%; }
+    .modal-actions { display: flex; gap: 8px; margin-top: 12px; }
+    .modal-actions button {
+      flex: 1; padding: 11px; border: 0; border-radius: 10px; font-weight: 700;
+      font-size: 0.92rem; cursor: pointer;
+    }
+    #claimBtn { background: var(--accent-2); color: #052e16; }
+    #claimBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+    #closeModalBtn { background: var(--border); color: var(--text); }
+  </style>
 </head>
 <body>
-<main>
-<div class="brand">
-  <div class="logo"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></div>
-  <div><b>SOE AI TRANSLATOR</b><small>AI Video Dubbing</small></div>
-</div>
+  <div class="container">
+    <header>
+      <h1>SOE AI TRANSLATOR</h1>
+      <p>ယောက်ျားသံ / မိန်းကလေးသံ ခွဲခြားပြီး အခမဲ့ ဗီဒီယို ဘာသာပြန်စနစ်</p>
+    </header>
 
-<!-- HOME -->
-<section id="viewHome">
-  <!-- ကြော်ငြာကုဒ်ကို ဒီ div ထဲ ထည့်ပါ -->
-  <div class="ad banner" id="adBanner"><div><span>SPONSORED</span>Banner 320×50</div></div>
-  <div class="card quota"><span>ယနေ့ ကျန်ရှိခွင့်</span><b id="qCount">- ကြိမ်</b></div>
+    <div class="ad-strip">
+      <span class="ad-label">Sponsored</span><br />
+      <iframe class="ad-frame-320" scrolling="no" title="ad"></iframe>
+    </div>
 
-  <div class="card tabs">
-    <button class="on" id="tabV">Video Dubbing</button>
-    <button id="tabT">Text Translate</button>
+    <button id="installBtn" class="install-btn" type="button">📲 App အဖြစ် Install လုပ်မည်</button>
+
+    <div class="quota-bar">
+      <div>ယနေ့ ဗီဒီယို ဘာသာပြန်ခွင့် ကျန်ရှိမှု: <span id="quotaCount" class="quota-badge">3 ကြိမ်</span></div>
+      <div style="color:var(--muted);font-size:0.8rem">နောက်တစ်ရက်မှာ ပြန်ရပါမည်</div>
+    </div>
+
+    <button id="rewardBtn" class="reward-btn" type="button">🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ထပ်ရယူမည် (0/5)</button>
+
+    <div class="tabs">
+      <button type="button" class="tab-btn active" data-tab="video">Video Dubbing</button>
+      <button type="button" class="tab-btn" data-tab="text">Text Translate (အခမဲ့)</button>
+    </div>
+
+    <!-- Video Tab -->
+    <section id="tab-video" class="card">
+      <form id="videoForm">
+        <div class="grid-3">
+          <div>
+            <label for="sourceLang">မူရင်းဘာသာ</label>
+            <select id="sourceLang">
+              <option value="auto" selected>Auto Detect</option>
+              <option value="en">English</option>
+              <option value="th">Thai</option>
+              <option value="zh">Chinese</option>
+              <option value="my">Burmese</option>
+            </select>
+          </div>
+          <div>
+            <label for="targetLang">ပြန်ဆိုမည့်ဘာသာ</label>
+            <select id="targetLang">
+              <option value="my" selected>Myanmar (မြန်မာ)</option>
+              <option value="th">Thai (ထိုင်း)</option>
+              <option value="en">English (အင်္ဂလိပ်)</option>
+              <option value="zh">Chinese (တရုတ်)</option>
+            </select>
+          </div>
+          <div>
+            <label for="voiceSelect">အသံ (Default Voice)</label>
+            <select id="voiceSelect">
+              <option value="male" selected>Male (ယောက်ျားသံ)</option>
+              <option value="female">Female (မိန်းကလေးသံ)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="file-box">
+          <label for="videoInput">ဗီဒီယိုဖိုင် ရွေးချယ်ပါ (၅ မိနစ်အောက် / 100MB အောက် MP4 / MOV)</label>
+          <input id="videoInput" type="file" accept="video/*" required />
+          <div id="fileInfo" class="file-info"></div>
+        </div>
+
+        <button id="videoBtn" type="submit" class="primary-btn">ဗီဒီယို ဘာသာပြန်မည်</button>
+      </form>
+
+      <div id="videoProgressWrap" class="progress-wrap">
+        <div id="videoStatusText" class="status-text">စတင်နေပါသည်...</div>
+        <div id="coldStartHint" class="cold-hint">⏳ AI Server စတင်နှိုးနေပါသည် (ပထမအကြိမ် စက္ကန့် ၃၀–၆၀ ကြာနိုင်ပါသည်)...</div>
+        <div class="progress-bar-bg"><div id="videoProgressBar" class="progress-bar-fill"></div></div>
+
+        <div class="ad-box">
+          <span class="ad-label">Sponsored</span>
+          <iframe class="ad-frame" scrolling="no" title="ad"></iframe>
+        </div>
+      </div>
+
+      <div id="videoError" class="error-box"></div>
+
+      <div id="videoResult" class="result-box">
+        <video id="resultVideo" controls playsinline></video>
+        <div class="actions">
+          <a id="downloadLink" class="download-btn" href="#" download="soe-translated.mp4" rel="noopener">ဗီဒီယို Download ဆွဲရန်</a>
+          <button id="copyVideoScriptBtn" type="button" class="copy-btn" style="margin-top:0;">📋 စာသားကူးယူမည်</button>
+        </div>
+
+        <div class="ad-box">
+          <span class="ad-label">Sponsored</span>
+          <iframe class="ad-frame" scrolling="no" title="ad"></iframe>
+        </div>
+
+        <div id="resultScript" class="script-box"></div>
+      </div>
+    </section>
+
+    <!-- Text Tab -->
+    <section id="tab-text" class="card hidden">
+      <form id="textForm">
+        <div class="grid-2">
+          <div>
+            <label for="textSourceLang">မူရင်းဘာသာ</label>
+            <select id="textSourceLang">
+              <option value="auto" selected>Auto Detect</option>
+              <option value="en">English</option>
+              <option value="th">Thai</option>
+              <option value="zh">Chinese</option>
+              <option value="my">Burmese</option>
+            </select>
+          </div>
+          <div>
+            <label for="textTargetLang">ပြန်ဆိုမည့်ဘာသာ</label>
+            <select id="textTargetLang">
+              <option value="my" selected>Myanmar (မြန်မာ)</option>
+              <option value="th">Thai (ထိုင်း)</option>
+              <option value="en">English (အင်္ဂလိပ်)</option>
+              <option value="zh">Chinese (တရုတ်)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="file-box">
+          <label for="sourceText">ဘာသာပြန်မည့် စာသား</label>
+          <textarea id="sourceText" placeholder="ဒီနေရာမှာ စာသား ရိုက်ထည့်ပါ..." required></textarea>
+        </div>
+
+        <button id="textBtn" type="submit" class="primary-btn">စာသား ဘာသာပြန်မည်</button>
+      </form>
+
+      <div id="textError" class="error-box"></div>
+      <div id="textWrap" class="hidden">
+        <div id="textResult" class="script-box"></div>
+        <button id="copyBtn" type="button" class="copy-btn">📋 ကူးယူမည်</button>
+      </div>
+    </section>
+
+    <p class="note">
+      ကြော်ငြာများကို မနှိပ်ဘဲ အသုံးပြုနိုင်ပါသည်။<br />
+      AI Server စတင်ရန် ပထမအကြိမ် စက္ကန့် ၃၀–၆၀ ကြာနိုင်ပါသည်။<br />
+      © 2026 SOE AI TRANSLATOR
+    </p>
   </div>
 
-  <div class="langs">
-    <div class="card"><label for="src">မူရင်း</label>
-      <select id="src"><option value="auto">Auto Detect</option><option value="en">English</option><option value="th">Thai (ไทย)</option><option value="zh">Chinese (中文)</option><option value="my">Myanmar (မြန်မာ)</option></select></div>
-    <div class="arrow">→</div>
-    <div class="card"><label for="tgt">ပြန်ဆို</label>
-      <select id="tgt"><option value="my">မြန်မာ</option><option value="th">Thai (ไทย)</option><option value="en">English</option><option value="zh">Chinese (中文)</option></select></div>
+  <!-- Reward ad modal -->
+  <div id="rewardModal" class="modal-bg">
+    <div class="modal">
+      <h3>🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ရယူပါ</h3>
+      <p id="rewardHint">ခဏစောင့်ပါ...</p>
+      <iframe id="rewardFrame" class="ad-frame" scrolling="no" title="ad"></iframe>
+      <div class="modal-actions">
+        <button id="closeModalBtn" type="button">ပိတ်မည်</button>
+        <button id="claimBtn" type="button" disabled>ရယူမည်</button>
+      </div>
+    </div>
   </div>
 
-  <div id="panelV">
-    <div class="card seg"><button class="on" data-v="male">ယောက်ျားသံ</button><button data-v="female">မိန်းကလေးသံ</button></div>
-    <label class="drop" for="file">
-      <input type="file" id="file" accept="video/*">
-      <div class="up"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 19h14"/></svg></div>
-      <b id="fname">ဗီဒီယိုဖိုင် ရွေးချယ်ပါ</b><small>MP4 / MOV · ၅ မိနစ်အောက်</small>
-    </label>
-    <button class="cta" id="go">ဗီဒီယို ဘာသာပြန်မည်</button>
-    <button class="bonus" id="bonusBtn">ကြော်ငြာကြည့်ပြီး Bonus ယူရန်</button>
-    <p class="msg" id="msg"></p>
-  </div>
+  <script>
+    const API_BASE = "https://soe-ai-translator-app.onrender.com";
+    const MAX_VIDEO_MB = 100;
 
-  <div id="panelT" hidden>
-    <div class="card"><textarea id="tin" placeholder="ဘာသာပြန်မည့်စာသား ထည့်ပါ..."></textarea></div>
-    <button class="cta" id="tgo" style="margin-top:10px">ဘာသာပြန်မည်</button>
-    <div class="card" style="margin-top:10px"><textarea id="tout" readonly placeholder="ရလဒ် ဒီမှာပေါ်ပါမည်..."></textarea></div>
-    <button class="cta ghost" id="tcopy" style="margin-top:10px">စာသား ကူးရန်</button>
-    <p class="msg" id="tmsg"></p>
-  </div>
-</section>
-
-<!-- PROCESSING -->
-<section id="viewProc" hidden>
-  <div class="ring">
-    <svg width="140" height="140" viewBox="0 0 140 140"><defs><linearGradient id="gr" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c5cff"/><stop offset="1" stop-color="#5ec8f0"/></linearGradient></defs>
-      <circle cx="70" cy="70" r="58" fill="none" stroke="#25264a" stroke-width="10"/>
-      <circle id="arc" cx="70" cy="70" r="58" fill="none" stroke="url(#gr)" stroke-width="10" stroke-linecap="round" stroke-dasharray="364.4" stroke-dashoffset="364.4"/></svg>
-    <b id="pct">0%</b>
-  </div>
-  <p class="msg" id="pmsg" style="color:#98a0ff">စတင်နေပါသည်...</p>
-  <div class="steps">
-    <div class="card step" data-i="0"><i></i>အသံ ခွဲထုတ်ခြင်း</div>
-    <div class="card step" data-i="1"><i></i>စကားနားထောင်ပြီး ဘာသာပြန်ခြင်း</div>
-    <div class="card step" data-i="2"><i></i>အသံ ဖန်တီးခြင်း</div>
-    <div class="card step" data-i="3"><i></i>ဗီဒီယိုနဲ့ ပေါင်းခြင်း</div>
-  </div>
-  <div class="ad box"><div><span>SPONSORED</span>Ad 300×250</div></div>
-</section>
-
-<!-- RESULT -->
-<section id="viewResult" hidden>
-  <div class="player"><video id="rv" controls playsinline webkit-playsinline preload="metadata"></video><span class="pill" id="dur">ပြီးစီးပါပြီ</span></div>
-  <div class="row2">
-    <button class="cta ok" id="dl">Download ဆွဲရန်</button>
-    <button class="cta ghost" id="rcopy">စာသား ကူးရန်</button>
-  </div>
-  <a id="dlLink" class="cta ghost" style="text-align:center;text-decoration:none;margin-bottom:10px" hidden>Link ဖြင့် ဒေါင်းလုဒ်လုပ်မည်</a>
-  <p class="hint" id="dlHint"></p>
-  <div class="card txt" id="rtxt"></div>
-  <div class="ad box"><div><span>SPONSORED</span>Ad 300×250</div></div>
-  <button class="cta ghost" id="again" style="margin-top:12px">ဗီဒီယိုအသစ် ဘာသာပြန်မည်</button>
-</section>
-
-<footer id="srv">AI Server စစ်ဆေးနေပါသည်...</footer>
-</main>
-
-<!-- BONUS -->
-<div class="modal" id="modal" hidden>
-  <div class="card sheet">
-    <h3>ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ရယူပါ</h3>
-    <p class="w" id="adWait">ကြော်ငြာကို ၁၅ စက္ကန့် စောင့်ပါ...</p>
-    <div class="ad box" style="margin-top:0"><div><span>SPONSORED</span>Ad 300×250</div></div>
-    <div class="btns"><button class="cta ghost" id="closeAd">ပိတ်မည်</button><button class="cta" id="claim" disabled>ရယူမည်</button></div>
-    <p class="msg" id="adMsg"></p>
-  </div>
-</div>
-
-<script>
-const SERVER_URL = "https://soe-ai-translator-app.onrender.com";
-const $ = (id) => document.getElementById(id);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-
-function devId() {
-  try {
-    let d = localStorage.getItem("soe_dev");
-    if (!d) {
-      d = ((crypto.randomUUID && crypto.randomUUID()) || Date.now() + Math.random().toString(36).slice(2)).replace(/[^\w-]/g, "").slice(0, 40);
-      localStorage.setItem("soe_dev", d);
-    }
-    return d;
-  } catch (e) { return "dev-" + Math.random().toString(36).slice(2, 12); }
-}
-const H = { "x-device-id": devId() };
-
-function view(id) { ["viewHome", "viewProc", "viewResult"].forEach((v) => ($(v).hidden = v !== id)); window.scrollTo(0, 0); }
-function say(el, t, c) { el.textContent = t; el.className = "msg" + (c ? " " + c : ""); }
-function ft(url, o = {}, ms = 20000) {
-  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
-  return fetch(url, { ...o, headers: { ...H, ...(o.headers || {}) }, signal: c.signal }).finally(() => clearTimeout(t));
-}
-
-/* ---- tabs / voice ---- */
-let voice = "male";
-$("tabV").onclick = () => { $("tabV").classList.add("on"); $("tabT").classList.remove("on"); $("panelV").hidden = false; $("panelT").hidden = true; };
-$("tabT").onclick = () => { $("tabT").classList.add("on"); $("tabV").classList.remove("on"); $("panelT").hidden = false; $("panelV").hidden = true; };
-document.querySelectorAll(".seg button").forEach((b) => (b.onclick = () => {
-  document.querySelectorAll(".seg button").forEach((x) => x.classList.remove("on"));
-  b.classList.add("on"); voice = b.dataset.v;
-}));
-$("file").onchange = function () { $("fname").textContent = this.files[0] ? this.files[0].name : "ဗီဒီယိုဖိုင် ရွေးချယ်ပါ"; };
-
-/* ---- server + quota ---- */
-async function health() {
-  try {
-    const r = await ft(SERVER_URL + "/health", {}, 60000);
-    $("srv").textContent = r.ok ? "AI Server ချိတ်ဆက်မှု အဆင်ပြေပါသည်" : "AI Server စစ်ဆေးရန် လိုအပ်ပါသည်";
-  } catch (e) { $("srv").textContent = "AI Server ချိတ်ဆက်၍ မရပါ"; }
-}
-async function loadQuota() {
-  try {
-    const r = await ft(SERVER_URL + "/api/quota");
-    const d = await r.json();
-    if (!r.ok) throw 0;
-    $("qCount").textContent = d.remaining + " ကြိမ်";
-    $("bonusBtn").textContent = "ကြော်ငြာကြည့်ပြီး Bonus ယူရန် · " + d.adsWatched + " ကြိမ်ကြည့်ပြီး";
-    $("bonusBtn").disabled = !d.canWatchAd;
-  } catch (e) { $("qCount").textContent = "-"; }
-}
-health(); loadQuota();
-
-/* ---- bonus ad ---- */
-let adT;
-function openBonus() {
-  let n = 15; $("modal").hidden = false; $("claim").disabled = true; say($("adMsg"), "");
-  $("adWait").textContent = "ကြော်ငြာကို " + n + " စက္ကန့် စောင့်ပါ...";
-  clearInterval(adT);
-  adT = setInterval(() => {
-    n--;
-    if (n <= 0) { clearInterval(adT); $("adWait").textContent = "ယခု ရယူနိုင်ပါပြီ။"; $("claim").disabled = false; }
-    else $("adWait").textContent = "ကြော်ငြာကို " + n + " စက္ကန့် စောင့်ပါ...";
-  }, 1000);
-}
-$("bonusBtn").onclick = openBonus;
-$("closeAd").onclick = () => { clearInterval(adT); $("modal").hidden = true; };
-$("claim").onclick = async () => {
-  try {
-    const r = await ft(SERVER_URL + "/api/reward-ad", { method: "POST" });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || "မအောင်မြင်ပါ");
-    $("modal").hidden = true; loadQuota();
-  } catch (e) { say($("adMsg"), e.message, "err"); }
-};
-
-/* ---- progress ---- */
-function prog(p, m) {
-  p = Math.max(0, Math.min(100, Math.round(p)));
-  $("arc").style.strokeDashoffset = 364.4 * (1 - p / 100);
-  $("pct").textContent = p + "%";
-  if (m) $("pmsg").textContent = m;
-  const s = p < 8 ? 0 : p < 35 ? 1 : p < 85 ? 2 : 3;
-  document.querySelectorAll(".step").forEach((el) => {
-    const i = +el.dataset.i;
-    el.className = "card step" + (i < s || p >= 100 ? " done" : i === s ? " now" : "");
-    el.firstChild.textContent = i < s || p >= 100 ? "✓" : "";
-  });
-}
-
-/* ---- video translate ---- */
-function upload(fd) {
-  return new Promise((res, rej) => {
-    const x = new XMLHttpRequest();
-    x.open("POST", SERVER_URL + "/api/translate");
-    x.setRequestHeader("x-device-id", H["x-device-id"]);
-    x.timeout = 20 * 60 * 1000;
-    x.upload.onprogress = (e) => { if (e.lengthComputable) prog((e.loaded / e.total) * 6, "Video ပို့နေပါသည်... " + Math.round((e.loaded / e.total) * 100) + "%"); };
-    x.onload = () => {
-      let d = {}; try { d = JSON.parse(x.responseText); } catch (e) {}
-      if (x.status >= 200 && x.status < 300 && d.jobId) res(d);
-      else rej(Object.assign(new Error(d.error || "Server Error (" + x.status + ")"), { needAd: !!d.needAd }));
-    };
-    x.onerror = () => rej(new Error("Server နှင့် ချိတ်ဆက်၍ မရပါ။"));
-    x.ontimeout = () => rej(new Error("အချိန်ကြာလွန်းသွားပါသည်။"));
-    x.send(fd);
-  });
-}
-
-let blobUrl = null, blobFile = null;
-$("go").onclick = async () => {
-  const f = $("file").files[0];
-  if (!f) return say($("msg"), "ဗီဒီယိုဖိုင် အရင်ရွေးပါ။", "err");
-  if (f.size > 300 * 1024 * 1024) return say($("msg"), "ဖိုင်က 300MB ထက် ကြီးနေပါသည်။", "err");
-  const fd = new FormData();
-  fd.append("video", f); fd.append("sourceLanguage", $("src").value);
-  fd.append("targetLanguage", $("tgt").value); fd.append("voice", voice);
-  say($("msg"), ""); view("viewProc"); prog(1, "စတင်နေပါသည်...");
-  try {
-    const { jobId } = await upload(fd);
-    let fails = 0;
-    while (true) {
-      await sleep(3000);
-      let j;
+    /* ---------- အသုံးပြုသူ ID (Admin စာရင်းအတွက်၊ ဖုန်းတစ်လုံးစီ ကွဲပြားစေရန်) ---------- */
+    function getClientId() {
       try {
-        const r = await ft(SERVER_URL + "/api/job/" + jobId, {}, 30000);
-        j = await r.json().catch(() => ({}));
-        if (r.status === 404) throw Object.assign(new Error(j.error || "အလုပ်ကို မတွေ့ပါ။"), { fatal: true });
-        if (!r.ok) throw new Error(j.error || "Status " + r.status);
-        fails = 0;
-      } catch (e) { if (e.fatal || ++fails >= 10) throw e; continue; }
-      if (j.status === "error") throw new Error(j.error || "ဘာသာပြန်မအောင်မြင်ပါ။");
-      prog(j.progress || 0, j.message);
-      if (j.status === "done") { await finish(SERVER_URL + "/api/download/" + jobId, j.translatedText || ""); break; }
+        let id = localStorage.getItem("soe_cid");
+        if (!id) {
+          id = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2));
+          localStorage.setItem("soe_cid", id);
+        }
+        return id;
+      } catch (e) { return ""; }
     }
-  } catch (e) {
-    view("viewHome"); loadQuota();
-    if (e.needAd) { say($("msg"), "ယနေ့ အကြိမ်ရေ ကုန်သွားပါပြီ။", "err"); openBonus(); }
-    else say($("msg"), "မအောင်မြင်ပါ။ " + e.message, "err");
-  }
-};
 
-async function finish(url, text) {
-  if (blobUrl) URL.revokeObjectURL(blobUrl);
-  blobUrl = blobFile = null;
-  $("dlLink").hidden = true; $("dl").hidden = false;
-  $("rtxt").textContent = text.replace(/^\[(?:B|G|M|F|C|OM|OF)\]\s*/gm, "") || "—";
-  try {
-    const r = await fetch(url);
-    if (!r.ok) throw new Error("Download " + r.status);
-    const b = new Blob([await r.blob()], { type: "video/mp4" });
-    if (!b.size) throw new Error("empty");
-    blobUrl = URL.createObjectURL(b);
-    blobFile = new File([b], "soe-translated.mp4", { type: "video/mp4" });
-    $("rv").src = blobUrl;
-    $("dlHint").textContent = isIOS ? "iPhone: Download ကိုနှိပ်ပြီး 'Save Video' ကို ရွေးပါ။" : "";
-  } catch (e) {
-    $("rv").src = url + "?inline=1";
-    $("dl").hidden = true; $("dlLink").href = url; $("dlLink").hidden = false;
-    $("dlHint").textContent = "ဗီဒီယိုကို ကြာကြာနှိပ်ပြီး Save လုပ်နိုင်ပါသည်။";
-  }
-  view("viewResult"); loadQuota();
-}
-$("rv").onloadedmetadata = function () {
-  const s = Math.round(this.duration || 0);
-  $("dur").textContent = "ပြီးစီးပါပြီ · " + String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
-};
-function direct() {
-  const a = document.createElement("a"); a.href = blobUrl; a.download = "soe-translated.mp4";
-  document.body.appendChild(a); a.click(); a.remove();
-}
-$("dl").onclick = async () => {
-  if (!blobFile) return;
-  if (isIOS && navigator.canShare && navigator.canShare({ files: [blobFile] })) {
-    try { await navigator.share({ files: [blobFile], title: "SOE AI TRANSLATOR" }); return; }
-    catch (e) { if (e && e.name === "AbortError") return; }
-  }
-  direct();
-  $("dlHint").textContent = isIOS ? "မသိမ်းနိုင်ပါက ဗီဒီယိုကို ကြာကြာနှိပ်ပြီး Save ကို ရွေးပါ။" : "Downloads ထဲ ကြည့်ပါ။";
-};
-async function copy(t, btn) {
-  if (!t) return;
-  try { await navigator.clipboard.writeText(t); const o = btn.textContent; btn.textContent = "ကူးပြီး ✓"; setTimeout(() => (btn.textContent = o), 1500); } catch (e) {}
-}
-$("rcopy").onclick = () => copy($("rtxt").textContent, $("rcopy"));
-$("tcopy").onclick = () => copy($("tout").value, $("tcopy"));
-$("again").onclick = () => { $("file").value = ""; $("fname").textContent = "ဗီဒီယိုဖိုင် ရွေးချယ်ပါ"; view("viewHome"); };
+    /* ---------- လျှို့ဝှက် Admin ဝင်ပေါက် ----------
+       ခေါင်းစဉ် "SOE AI TRANSLATOR" ကို ၃ စက္ကန့်အတွင်း ၅ ခါ ဆက်တိုက်နှိပ်ပါ။
+       ပထမအကြိမ် key တောင်းမယ်၊ ဖုန်းထဲမှာ မှတ်ထားပြီး နောက်တစ်ခါ တန်းဝင်မယ်။
+       (key ကို ဒီဖိုင်ထဲ မရေးထားပါ၊ ဘယ်သူမှ source ကြည့်ပြီး မမြင်နိုင်ပါ) */
+    (function adminSecretEntry() {
+      const title = document.querySelector("header h1");
+      if (!title) return;
+      let taps = 0, timer = null;
+      title.style.userSelect = "none";
+      title.addEventListener("click", () => {
+        taps++;
+        clearTimeout(timer);
+        timer = setTimeout(() => { taps = 0; }, 3000);
+        if (taps < 5) return;
+        taps = 0;
+        let key = "";
+        try { key = localStorage.getItem("soe_admin_key") || ""; } catch (e) {}
+        if (!key) {
+          key = (prompt("Admin key ရိုက်ပါ") || "").trim();
+          if (!key) return;
+          try { localStorage.setItem("soe_admin_key", key); } catch (e) {}
+        }
+        window.open(`${API_BASE}/admin?key=${encodeURIComponent(key)}`, "_blank");
+      });
+      // key မှားလို့ သိမ်းထားတာ ပြန်ဖျက်ချင်ရင် ခေါင်းစဉ်ကို ၁၀ စက္ကန့် ဖိထားပါ
+      let hold = null;
+      title.addEventListener("touchstart", () => {
+        hold = setTimeout(() => {
+          try { localStorage.removeItem("soe_admin_key"); } catch (e) {}
+          alert("သိမ်းထားတဲ့ Admin key ကို ဖျက်လိုက်ပါပြီ။");
+        }, 10000);
+      }, { passive: true });
+      ["touchend", "touchcancel", "touchmove"].forEach((ev) =>
+        title.addEventListener(ev, () => clearTimeout(hold), { passive: true }));
+    })();
 
-/* ---- text translate ---- */
-function chunks(t, max = 450) {
-  const p = t.match(/[^.!?။。！？\n]+[.!?။。！？\n]*/g) || [t], out = []; let c = "";
-  for (let s of p) { while (s.length > max) { if (c) { out.push(c); c = ""; } out.push(s.slice(0, max)); s = s.slice(max); }
-    if ((c + s).length > max) { out.push(c); c = s; } else c += s; }
-  if (c.trim()) out.push(c);
-  return out.map((x) => x.trim()).filter(Boolean);
-}
-$("tgo").onclick = async () => {
-  const t = $("tin").value.trim(), src = $("src").value, tgt = $("tgt").value;
-  if (!t) return say($("tmsg"), "စာသား ထည့်ပါ။", "err");
-  if (t.length > 5000) return say($("tmsg"), "စာသား ၅၀၀၀ လုံးအောက် ထည့်ပါ။", "err");
-  $("tgo").disabled = true; $("tout").value = ""; say($("tmsg"), "ဘာသာပြန်နေပါသည်...");
-  try {
-    try {
-      const r = await ft(SERVER_URL + "/api/text-translate", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t, sourceLanguage: src, targetLanguage: tgt }) }, 60000);
-      const d = await r.json().catch(() => ({}));
-      if (r.ok && d.translatedText) { $("tout").value = d.translatedText; return say($("tmsg"), "ပြီးပါပြီ။", "ok"); }
-    } catch (e) {}
-    const from = src === "auto" ? "Autodetect" : src === "zh" ? "zh-CN" : src, to = tgt === "zh" ? "zh-CN" : tgt, out = [];
-    for (const c of chunks(t)) {
-      const r = await fetch("https://api.mymemory.translated.net/get?q=" + encodeURIComponent(c) + "&langpair=" + encodeURIComponent(from + "|" + to));
-      const d = await r.json(); const x = d.responseData && d.responseData.translatedText;
-      if (!x || /MYMEMORY WARNING/i.test(x)) throw new Error("ယနေ့ အခမဲ့ကန့်သတ်ချက် ပြည့်သွားပါပြီ။");
-      out.push(x); $("tout").value = out.join(" ");
+    /* ---------- Wake up Render server early ---------- */
+    fetch(`${API_BASE}/`, { mode: "no-cors" }).catch(() => {});
+
+    /* ---------- PWA ---------- */
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
     }
-    say($("tmsg"), "ပြီးပါပြီ။", "ok");
-  } catch (e) { say($("tmsg"), "Error: " + e.message, "err"); }
-  finally { $("tgo").disabled = false; }
-};
+    let deferredPrompt = null;
+    const installBtn = document.getElementById("installBtn");
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredPrompt = e;
+      installBtn.style.display = "block";
+    });
+    installBtn.addEventListener("click", async () => {
+      if (!deferredPrompt) return;
+      deferredPrompt.prompt();
+      await deferredPrompt.userChoice;
+      deferredPrompt = null;
+      installBtn.style.display = "none";
+    });
 
-if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
-</script>
+    /* ---------- Adsterra 300x250 banners ---------- */
+    const bannerHtml = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>body{margin:0;display:flex;align-items:center;justify-content:center;background:transparent}</style></head>
+<body>
+<script>atOptions={'key':'9c00a751d36bb3fd0fab385c7bd6777a','format':'iframe','height':250,'width':300,'params':{}};<\/script>
+<script data-cfasync="false" src="https://bancadeltempoidea.org/22/9c00a751d36bb3fd0fab385c7bd6777a"><\/script>
+</body></html>`;
+
+    function mountBannerFrames() {
+      document.querySelectorAll("iframe.ad-frame:not(#rewardFrame)").forEach((f) => { f.srcdoc = bannerHtml; });
+    }
+    mountBannerFrames();
+
+    /* ---------- Adsterra 320x50 banner ---------- */
+    (function mountStrip() {
+      const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
+<style>body{margin:0;display:flex;align-items:center;justify-content:center;background:transparent}</style></head>
+<body>
+<script>atOptions={'key':'25a59dd98dca39119323e757d456edd6','format':'iframe','height':50,'width':320,'params':{}};<\/script>
+<script data-cfasync="false" src="https://bancadeltempoidea.org/22/25a59dd98dca39119323e757d456edd6"><\/script>
+</body></html>`;
+      document.querySelectorAll("iframe.ad-frame-320").forEach((f) => { f.srcdoc = html; });
+    })();
+
+    /* ---------- Daily quota + ကြော်ငြာကြည့်ပြီး bonus ---------- */
+    const DAILY_FREE_LIMIT = 3;
+    const BONUS_PER_AD = 1;
+    const MAX_AD_BONUS_PER_DAY = 5;
+    const REWARD_WAIT_SECONDS = 15;
+    const STORAGE_KEY = "soe_daily_quota_v2";
+    const todayKey = () => new Date().toISOString().slice(0, 10);
+
+    function loadQuota() {
+      try {
+        const s = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+        if (s.date === todayKey() && typeof s.remaining === "number") {
+          if (typeof s.bonusUsed !== "number") s.bonusUsed = 0;
+          return s;
+        }
+      } catch (e) {}
+      const fresh = { date: todayKey(), remaining: DAILY_FREE_LIMIT, bonusUsed: 0 };
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh)); } catch (e) {}
+      return fresh;
+    }
+    function saveQuota(q) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(q)); } catch (e) {}
+      updateQuotaUI();
+    }
+    const rewardBtn = document.getElementById("rewardBtn");
+    function updateQuotaUI() {
+      const q = loadQuota();
+      const el = document.getElementById("quotaCount");
+      el.textContent = `${q.remaining} ကြိမ်`;
+      el.style.color = q.remaining > 0 ? "var(--accent-2)" : "var(--danger)";
+
+      rewardBtn.style.display = "block";
+      if (q.bonusUsed >= MAX_AD_BONUS_PER_DAY) {
+        rewardBtn.textContent = `🎁 ယနေ့ ကြော်ငြာ Bonus ပြည့်သွားပါပြီ (${q.bonusUsed}/${MAX_AD_BONUS_PER_DAY})`;
+      } else if (q.remaining > 0) {
+        rewardBtn.textContent = `🎁 ကြော်ငြာကြည့်ပြီး Bonus ယူရန် (${q.bonusUsed}/${MAX_AD_BONUS_PER_DAY})`;
+      } else {
+        rewardBtn.textContent = `🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ထပ်ရယူမည် (${q.bonusUsed}/${MAX_AD_BONUS_PER_DAY})`;
+      }
+    }
+    updateQuotaUI();
+
+    /* ---------- Reward modal ---------- */
+    const rewardModal = document.getElementById("rewardModal");
+    const rewardFrame = document.getElementById("rewardFrame");
+    const rewardHint = document.getElementById("rewardHint");
+    const claimBtn = document.getElementById("claimBtn");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+    let rewardTimer = null;
+
+    function openRewardModal() {
+      const q = loadQuota();
+      if (q.remaining > 0) {
+        showVideoError(`ယခု အခမဲ့ အကြိမ်ရေ ${q.remaining} ကြိမ် ကျန်ရှိနေပါသေးသည်။ ကုန်သွားမှ သို့မဟုတ် လိုအပ်မှ ကြော်ငြာကြည့်နိုင်ပါသည်။`);
+        return;
+      }
+      if (q.bonusUsed >= MAX_AD_BONUS_PER_DAY) {
+        showVideoError("ယနေ့ ကြော်ငြာကြည့်ပြီး Bonus ရယူခွင့် (၅ ကြိမ်) ပြည့်သွားပါပြီ။");
+        return;
+      }
+      clearVideoError();
+      rewardFrame.srcdoc = bannerHtml;
+      rewardModal.classList.add("show");
+      claimBtn.disabled = true;
+      let left = REWARD_WAIT_SECONDS;
+      rewardHint.textContent = `ကြော်ငြာကို ${left} စက္ကန့် စောင့်ပါ...`;
+      clearInterval(rewardTimer);
+      rewardTimer = setInterval(() => {
+        if (document.hidden) return;
+        left -= 1;
+        if (left > 0) {
+          rewardHint.textContent = `ကြော်ငြာကို ${left} စက္ကန့် စောင့်ပါ...`;
+        } else {
+          clearInterval(rewardTimer);
+          rewardHint.textContent = "ပြီးပါပြီ! 'ရယူမည်' ကို နှိပ်ပါ။";
+          claimBtn.disabled = false;
+        }
+      }, 1000);
+    }
+    function closeRewardModal() {
+      clearInterval(rewardTimer);
+      rewardModal.classList.remove("show");
+      rewardFrame.srcdoc = "";
+    }
+    rewardBtn.addEventListener("click", openRewardModal);
+    closeModalBtn.addEventListener("click", closeRewardModal);
+    claimBtn.addEventListener("click", () => {
+      if (claimBtn.disabled) return;
+      const q = loadQuota();
+      if (q.bonusUsed >= MAX_AD_BONUS_PER_DAY) { closeRewardModal(); return; }
+      q.remaining += BONUS_PER_AD;
+      q.bonusUsed += 1;
+      saveQuota(q);
+      closeRewardModal();
+      clearVideoError();
+    });
+
+    /* ---------- Tabs ---------- */
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const tab = btn.dataset.tab;
+        document.getElementById("tab-video").classList.toggle("hidden", tab !== "video");
+        document.getElementById("tab-text").classList.toggle("hidden", tab !== "text");
+      });
+    });
+
+    /* ---------- File Selection Info ---------- */
+    const videoInput = document.getElementById("videoInput");
+    const fileInfo = document.getElementById("fileInfo");
+    videoInput.addEventListener("change", () => {
+      const file = videoInput.files && videoInput.files[0];
+      if (!file) { fileInfo.textContent = ""; return; }
+      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+      fileInfo.textContent = `ရွေးချယ်ထားသောဖိုင်: ${file.name} (${sizeMB} MB)`;
+      fileInfo.style.color = file.size > MAX_VIDEO_MB * 1024 * 1024 ? "var(--danger)" : "var(--muted)";
+    });
+
+    /* ---------- Video ---------- */
+    const videoForm = document.getElementById("videoForm");
+    const videoBtn = document.getElementById("videoBtn");
+    const videoProgressWrap = document.getElementById("videoProgressWrap");
+    const videoProgressBar = document.getElementById("videoProgressBar");
+    const videoStatusText = document.getElementById("videoStatusText");
+    const coldStartHint = document.getElementById("coldStartHint");
+    const videoError = document.getElementById("videoError");
+    const videoResult = document.getElementById("videoResult");
+    const resultVideo = document.getElementById("resultVideo");
+    const downloadLink = document.getElementById("downloadLink");
+    const resultScript = document.getElementById("resultScript");
+    let pollTimer = null;
+    let coldStartTimer = null;
+
+    const showVideoError = (m) => {
+      clearTimeout(coldStartTimer);
+      coldStartHint.style.display = "none";
+      videoError.textContent = m;
+      videoError.style.display = "block";
+    };
+    const clearVideoError = () => {
+      videoError.textContent = "";
+      videoError.style.display = "none";
+    };
+
+    function bindVideoResult(jobId, translatedText) {
+      const cleanId = encodeURIComponent(jobId);
+      resultVideo.src = `${API_BASE}/api/download/${cleanId}?inline=1`;
+      resultVideo.load();
+
+      downloadLink.href = `${API_BASE}/api/download/${cleanId}`;
+      downloadLink.setAttribute("download", "soe-translated.mp4");
+      downloadLink.setAttribute("rel", "noopener");
+
+      resultScript.textContent = translatedText || "";
+      videoResult.style.display = "block";
+    }
+
+    downloadLink.addEventListener("click", async (e) => {
+      const url = downloadLink.href;
+      if (!url || url === "#") return;
+
+      const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent);
+      if (!isIOS) return;
+
+      e.preventDefault();
+      const oldText = downloadLink.textContent;
+      downloadLink.textContent = "⏳ ဒေါင်းလုပ် ပြင်ဆင်နေပါသည်...";
+
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("ဖိုင်ရယူ၍ မရပါ။");
+        const blob = await res.blob();
+        const mp4Blob = new Blob([blob], { type: "video/mp4" });
+        const file = new File([mp4Blob], "soe-translated.mp4", { type: "video/mp4" });
+
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({
+            files: [file],
+            title: "SOE AI TRANSLATOR"
+          });
+        } else {
+          const blobUrl = URL.createObjectURL(mp4Blob);
+          window.open(blobUrl, "_blank", "noopener");
+          setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+        }
+      } catch (err) {
+        window.open(url, "_blank", "noopener");
+      } finally {
+        downloadLink.textContent = oldText;
+      }
+    });
+
+    async function pollJob(jobId) {
+      try {
+        const res = await fetch(`${API_BASE}/api/job/${jobId}`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "အလုပ်အခြေအနေ စစ်ဆေး၍ မရပါ။");
+
+        clearTimeout(coldStartTimer);
+        coldStartHint.style.display = "none";
+
+        const pct = Number(data.progress || 0);
+        videoProgressBar.style.width = `${pct}%`;
+        videoStatusText.textContent = `${data.message || "လုပ်ဆောင်နေပါသည်..."} (${pct}%)`;
+
+        if (data.status === "error") {
+          clearInterval(pollTimer);
+          videoBtn.disabled = false;
+          showVideoError(data.error || "ဘာသာပြန် မအောင်မြင်ပါ။");
+          return;
+        }
+        if (data.status === "done") {
+          clearInterval(pollTimer);
+          videoBtn.disabled = false;
+          const q = loadQuota();
+          q.remaining = Math.max(0, q.remaining - 1);
+          saveQuota(q);
+          bindVideoResult(jobId, data.translatedText);
+        }
+      } catch (err) {
+        clearInterval(pollTimer);
+        videoBtn.disabled = false;
+        showVideoError(err.message || "Network Error ဖြစ်နေပါသည်။");
+      }
+    }
+
+    videoForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      clearVideoError();
+      videoResult.style.display = "none";
+
+      const qNow = loadQuota();
+      if (qNow.remaining <= 0) {
+        if (qNow.bonusUsed < MAX_AD_BONUS_PER_DAY) {
+          showVideoError("အခမဲ့ အကြိမ်ရေ ကုန်သွားပါပြီ။ အပေါ်က 🎁 ခလုတ်ကို နှိပ်ပြီး ကြော်ငြာကြည့်ကာ ၁ ကြိမ် ထပ်ရယူနိုင်ပါသည်။ စာသား ဘာသာပြန်ခြင်းကိုတော့ အကန့်အသတ်မရှိ သုံးနိုင်ပါသည်။");
+        } else {
+          showVideoError("ယနေ့ အကြိမ်ရေ အားလုံး ပြည့်သွားပါပြီ။ မနက်ဖြန် ပြန်လာပါ။ စာသား ဘာသာပြန်ခြင်းကိုတော့ အကန့်အသတ်မရှိ သုံးနိုင်ပါသည်။");
+        }
+        return;
+      }
+
+      const file = videoInput.files && videoInput.files[0];
+      if (!file) { showVideoError("ဗီဒီယိုဖိုင် အရင် ရွေးချယ်ပါ။"); return; }
+      if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
+        showVideoError(`ဖိုင်အရွယ်အစား ကြီးလွန်းပါသည် (${MAX_VIDEO_MB}MB အောက် ဗီဒီယိုကို ရွေးချယ်ပါ)။`);
+        return;
+      }
+
+      if (pollTimer) clearInterval(pollTimer);
+      clearTimeout(coldStartTimer);
+      videoBtn.disabled = true;
+      videoProgressWrap.style.display = "block";
+      videoProgressBar.style.width = "2%";
+      videoStatusText.textContent = "Server သို့ ဗီဒီယိုတင်နေပါသည်... (2%)";
+
+      coldStartTimer = setTimeout(() => {
+        coldStartHint.style.display = "block";
+      }, 6000);
+
+      try {
+        const fd = new FormData();
+        fd.append("video", file);
+        fd.append("sourceLanguage", document.getElementById("sourceLang").value);
+        fd.append("targetLanguage", document.getElementById("targetLang").value);
+        fd.append("voice", document.getElementById("voiceSelect").value);
+        fd.append("clientId", getClientId());
+
+        const res = await fetch(`${API_BASE}/api/translate`, { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok || !data.jobId) throw new Error(data.error || "ဗီဒီယို ဘာသာပြန်စတင်၍ မရပါ။");
+
+        pollTimer = setInterval(() => pollJob(data.jobId), 2000);
+        pollJob(data.jobId);
+      } catch (err) {
+        videoBtn.disabled = false;
+        showVideoError(err.message || "တင်သွင်းမှု မအောင်မြင်ပါ။");
+      }
+    });
+
+    document.getElementById("copyVideoScriptBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(resultScript.textContent);
+        const b = document.getElementById("copyVideoScriptBtn");
+        b.textContent = "✅ ကူးပြီးပါပြီ";
+        setTimeout(() => (b.textContent = "📋 စာသားကူးယူမည်"), 1500);
+      } catch (e) {}
+    });
+
+    /* ---------- Text ---------- */
+    const textForm = document.getElementById("textForm");
+    const textBtn = document.getElementById("textBtn");
+    const textError = document.getElementById("textError");
+    const textResult = document.getElementById("textResult");
+    const textWrap = document.getElementById("textWrap");
+
+    textForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      textError.style.display = "none";
+      textWrap.classList.add("hidden");
+      textBtn.disabled = true;
+      textBtn.textContent = "ဘာသာပြန်နေပါသည်...";
+      try {
+        const res = await fetch(`${API_BASE}/api/text-translate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            text: document.getElementById("sourceText").value,
+            sourceLanguage: document.getElementById("textSourceLang").value,
+            targetLanguage: document.getElementById("textTargetLang").value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "စာသား ဘာသာပြန် မအောင်မြင်ပါ။");
+        textResult.textContent = data.translatedText || "";
+        textWrap.classList.remove("hidden");
+      } catch (err) {
+        textError.textContent = err.message || "Error ဖြစ်သွားပါသည်။";
+        textError.style.display = "block";
+      } finally {
+        textBtn.disabled = false;
+        textBtn.textContent = "စာသား ဘာသာပြန်မည်";
+      }
+    });
+
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(textResult.textContent);
+        const b = document.getElementById("copyBtn");
+        b.textContent = "✅ ကူးပြီးပါပြီ";
+        setTimeout(() => (b.textContent = "📋 ကူးယူမည်"), 1500);
+      } catch (e) {}
+    });
+  </script>
 </body>
 </html>
