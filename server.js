@@ -15,6 +15,7 @@ const PORT = process.env.PORT || 3000;
 
 // ALLOWED_ORIGIN ထည့်ထားရင် အဲဒီ website ကပဲ လက်ခံ (မထည့်ရင် အရင်အတိုင်း)
 app.use(cors(process.env.ALLOWED_ORIGIN ? { origin: process.env.ALLOWED_ORIGIN.split(",") } : undefined));
+app.set("trust proxy", true); // Render proxy နောက်က IP မှန်ရန်
 app.use(express.json({ limit: "10mb" }));
 
 // APP_SECRET ထည့်ထားရင် x-app-secret header တူမှ /api/* သုံးခွင့်ပေး (မထည့်ရင် စစ်မည်မဟုတ်)
@@ -486,6 +487,7 @@ async function processJob(job, file, opts) {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), "soe-job-"));
     setJob(job, { status: "processing", progress: 3, message: "ဗီဒီယိုကို စစ်ဆေးနေပါသည်..." });
     const info = await probeVideo(file.path);
+    job.videoSeconds = info.duration;
     if (!info.hasVideo || !info.duration) throw new Error("ဗီဒီယိုဖိုင်ကို ဖတ်၍မရပါ။");
     if (!info.hasAudio) throw new Error("ဤဗီဒီယိုတွင် အသံ မပါပါ။");
     if (info.duration > MAX_VIDEO_SECONDS) {
@@ -620,9 +622,153 @@ async function processJob(job, file, opts) {
     setJob(job, { status: "error", progress: 0, error: err.message || "Video ဘာသာပြန်မအောင်မြင်ပါ။" });
     safeRm(dir);
   } finally {
+    try { recordUsage(job); } catch (e) { console.error("recordUsage failed:", e.message); }
     safeRm(file.path);
   }
 }
+
+
+/* ---------------- အသုံးပြုမှု စာရင်း (Admin) ---------------- */
+// USAGE_FILE ကို Render Disk (ဥပမာ /var/data/usage.json) ပေါ်ထားမှ restart/deploy လုပ်လည်း မပျောက်ပါ။
+// Free tier မှာ disk မရှိလို့ မသတ်မှတ်ရင် restart/deploy တိုင်း ပျောက်ပါမယ်။
+const USAGE_FILE = process.env.USAGE_FILE || path.join(os.tmpdir(), "soe-usage.json");
+let usage = [];
+try { usage = JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch (e) { usage = []; }
+let usageTimer = null;
+function saveUsage() {
+  clearTimeout(usageTimer);
+  usageTimer = setTimeout(() => fs.writeFile(USAGE_FILE, JSON.stringify(usage), () => {}), 500);
+}
+// မြန်မာစံတော်ချိန် (UTC+6:30) နဲ့ ရက်ခွဲ
+const mmDay = (t) => new Date(t + 6.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+function getClientId(req) {
+  const id = String(req.body?.clientId || req.get("x-client-id") || "").replace(/[^\w-]/g, "").slice(0, 64);
+  if (id) return id;
+  return "ip-" + crypto.createHash("sha1").update(String(req.ip || "")).digest("hex").slice(0, 10);
+}
+
+function recordUsage(job) {
+  usage.push({
+    t: Date.now(),
+    client: job.clientId,
+    status: job.status === "done" ? "done" : "error",
+    seconds: Math.round(job.videoSeconds || 0),
+    source: job.source,
+    target: job.target,
+    voice: job.voice,
+    error: job.status === "done" ? undefined : String(job.error || "").slice(0, 120)
+  });
+  if (usage.length > 20000) usage = usage.slice(-20000);
+  saveUsage();
+}
+
+function buildStats() {
+  const days = {};
+  const users = {};
+  for (const u of usage) {
+    const d = mmDay(u.t);
+    const day = (days[d] ||= { date: d, jobs: 0, ok: 0, failed: 0, seconds: 0, clients: new Set() });
+    day.jobs++;
+    day.clients.add(u.client);
+    if (u.status === "done") { day.ok++; day.seconds += u.seconds; } else day.failed++;
+
+    const us = (users[u.client] ||= { client: u.client, jobs: 0, ok: 0, seconds: 0, last: 0, today: 0, targets: {} });
+    us.jobs++;
+    if (u.status === "done") { us.ok++; us.seconds += u.seconds; }
+    us.last = Math.max(us.last, u.t);
+    if (d === mmDay(Date.now())) us.today++;
+    us.targets[u.target] = (us.targets[u.target] || 0) + 1;
+  }
+  const dayList = Object.values(days)
+    .map((d) => ({ date: d.date, users: d.clients.size, jobs: d.jobs, ok: d.ok, failed: d.failed, minutes: +(d.seconds / 60).toFixed(1) }))
+    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
+  const userList = Object.values(users)
+    .map((u) => ({ ...u, minutes: +(u.seconds / 60).toFixed(1), seconds: undefined }))
+    .sort((a, b) => b.last - a.last).slice(0, 200);
+  const today = dayList.find((d) => d.date === mmDay(Date.now())) || { users: 0, jobs: 0, minutes: 0 };
+  return {
+    totalUsers: Object.keys(users).length,
+    totalJobs: usage.length,
+    totalMinutes: +(usage.reduce((a, u) => a + (u.status === "done" ? u.seconds : 0), 0) / 60).toFixed(1),
+    today,
+    days: dayList,
+    users: userList,
+    recent: usage.slice(-50).reverse().map((u) => ({
+      time: new Date(u.t + 6.5 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19),
+      client: u.client, status: u.status, minutes: +(u.seconds / 60).toFixed(1),
+      source: u.source, target: u.target, error: u.error
+    }))
+  };
+}
+
+// စမ်းမှားတာ ၅ ခါရင် အဲဒီ IP ကို ၁၅ မိနစ် ပိတ်
+const ADMIN_MAX_FAILS = 5;
+const ADMIN_BLOCK_MS = 15 * 60 * 1000;
+const adminFails = new Map(); // ip -> { count, until }
+
+function safeEqual(a, b) {
+  const x = crypto.createHash("sha256").update(String(a)).digest();
+  const y = crypto.createHash("sha256").update(String(b)).digest();
+  return crypto.timingSafeEqual(x, y);
+}
+
+function adminOnly(req, res, next) {
+  const key = process.env.ADMIN_KEY;
+  if (!key) return res.status(403).send("ADMIN_KEY ကို Render env ထဲ မသတ်မှတ်ရသေးပါ။");
+
+  const ip = String(req.ip || "unknown");
+  const rec = adminFails.get(ip) || { count: 0, until: 0 };
+  if (rec.until > Date.now()) {
+    return res.status(429).send("စမ်းမှားများလွန်းလို့ ခဏပိတ်ထားပါသည်။ ၁၅ မိနစ်နေမှ ပြန်စမ်းပါ။");
+  }
+  if (!safeEqual(req.query.key || "", key)) {
+    rec.count++;
+    if (rec.count >= ADMIN_MAX_FAILS) { rec.until = Date.now() + ADMIN_BLOCK_MS; rec.count = 0; }
+    adminFails.set(ip, rec);
+    return res.status(401).send("Unauthorized");
+  }
+  adminFails.delete(ip);
+  next();
+}
+
+// မှတ်ဉာဏ်မပြည့်စေရန် ဟောင်းတာ ဖယ်
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, r] of adminFails) if (r.until < now && r.count === 0) adminFails.delete(ip);
+}, 30 * 60 * 1000);
+
+app.get("/admin/stats", adminOnly, (req, res) => res.json(buildStats()));
+
+app.get("/admin", adminOnly, (req, res) => {
+  res.type("html").send(`<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE Admin</title>
+<style>
+body{font-family:system-ui,sans-serif;background:#0b1220;color:#e5e7eb;margin:0;padding:14px}
+h2{margin:18px 0 8px;font-size:16px;color:#38bdf8}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card{background:#1e293b;border-radius:12px;padding:12px}.card b{display:block;font-size:22px;color:#4ade80}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{padding:6px 8px;border-bottom:1px solid #334155;text-align:left;white-space:nowrap}th{color:#94a3b8}
+.err{color:#f87171}
+</style></head><body>
+<h1 style="font-size:18px">SOE AI TRANSLATOR — Admin</h1><div id="app">Loading...</div>
+<script>
+const key=new URLSearchParams(location.search).get("key");
+fetch("/admin/stats?key="+encodeURIComponent(key)).then(r=>r.json()).then(s=>{
+const t=(h,rows)=>'<div class="wrap"><table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table></div>';
+const ago=ms=>new Date(ms+6.5*3600*1000).toISOString().replace('T',' ').slice(0,16);
+document.getElementById('app').innerHTML=
+'<div class="cards"><div class="card">လူစုစုပေါင်း<b>'+s.totalUsers+'</b></div>'+
+'<div class="card">ယနေ့ လူ<b>'+s.today.users+'</b></div>'+
+'<div class="card">စုစုပေါင်း ဗီဒီယိုမိနစ်<b>'+s.totalMinutes+'</b></div>'+
+'<div class="card">ယနေ့ ဗီဒီယိုမိနစ်<b>'+s.today.minutes+'</b></div></div>'+
+'<h2>ရက်အလိုက်</h2>'+t(['ရက်စွဲ','လူ','job','အောင်','ကျ','မိနစ်'],s.days.map(d=>[d.date,d.users,d.jobs,d.ok,d.failed,d.minutes]))+
+'<h2>လူတစ်ယောက်ချင်း</h2>'+t(['ID','စုစုပေါင်း','ယနေ့','မိနစ်','နောက်ဆုံး'],s.users.map(u=>[u.client,u.jobs,u.today,u.minutes,ago(u.last)]))+
+'<h2>နောက်ဆုံး ၅၀</h2>'+t(['အချိန်','ID','အခြေအနေ','မိနစ်','ဘာသာ','Error'],s.recent.map(r=>[r.time,r.client,r.status,r.minutes,(r.source||'')+'→'+(r.target||''),'<span class="err">'+(r.error||'')+'</span>']));
+}).catch(e=>document.getElementById('app').textContent='Error: '+e);
+</script></body></html>`);
+});
 
 // multer error (ဖိုင်ကြီးလွန်း စသည်) ကို JSON နဲ့ ပြန်ပေး
 function handleUpload(req, res, next) {
@@ -660,7 +806,8 @@ app.post("/api/translate", handleUpload, (req, res) => {
     progress: 1,
     message: "အလုပ်စတင်ရန် စီစဉ်နေပါသည်...",
     createdAt: Date.now(),
-    updatedAt: Date.now()
+    updatedAt: Date.now(),
+    clientId: getClientId(req)
   };
   jobs.set(jobId, job);
 
@@ -669,6 +816,10 @@ app.post("/api/translate", handleUpload, (req, res) => {
     targetLanguage: TARGETS[req.body?.targetLanguage] ? req.body.targetLanguage : "my",
     voice: normalizeVoice(req.body?.voice)
   };
+
+  job.source = opts.sourceLanguage;
+  job.target = opts.targetLanguage;
+  job.voice = opts.voice;
 
   processJob(job, req.file, opts);
 
