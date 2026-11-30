@@ -23,6 +23,7 @@ const geminiKeys = (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY ||
   .filter(Boolean);
 const groqKey = process.env.GROQ_API_KEY;
 const APP_SECRET = process.env.APP_SECRET || "";
+const ADMIN_KEY = process.env.ADMIN_KEY || "";
 
 let keyIndex = 0;
 function getAiClient() {
@@ -1059,16 +1060,71 @@ async function processJob(job, file, opts) {
     }
 
     lap("mux done");
+    noteClient(job.clientId, "ok");
     setJob(job, { status: "done", progress: 100, message: "ပြီးစီးပါပြီ။", outPath, outDir: dir, translatedText: displayText });
   } catch (err) {
     console.error("Job failed:", err);
     refundQuota(job);
+    noteClient(job.clientId, "fail");
     setJob(job, { status: "error", progress: 0, error: err.message || "Video ဘာသာပြန်မအောင်မြင်ပါ။" });
     safeRm(dir);
   } finally {
     safeRm(file.path);
   }
 }
+
+/* ---------------- admin: အသုံးပြုသူ စာရင်း (memory ထဲမှာပဲ သိမ်းသည်၊ server ပြန်စရင် ပျက်မည်) ---------------- */
+const clients = new Map();
+const clientIdOf = (req) => {
+  const id = String(req.body?.clientId || "").trim();
+  return /^[\w-]{8,64}$/.test(id) ? id : null;
+};
+function noteClient(id, event) {
+  if (!id) return;
+  let c = clients.get(id);
+  if (!c) {
+    if (clients.size >= 5000) return;
+    c = { first: Date.now(), last: 0, jobs: 0, ok: 0, fail: 0 };
+    clients.set(id, c);
+  }
+  c.last = Date.now();
+  if (event === "start") c.jobs++;
+  else if (event === "ok") c.ok++;
+  else if (event === "fail") c.fail++;
+}
+const esc = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+function adminKeyOk(given) {
+  if (!ADMIN_KEY) return false;
+  const a = Buffer.from(String(given || ""));
+  const b = Buffer.from(ADMIN_KEY);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const fmtTime = (t) => (t ? new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Yangon", hour12: false }) : "-");
+
+app.get("/admin", (req, res) => {
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+  if (!ADMIN_KEY) return res.status(503).type("text").send("Render Environment ထဲမှာ ADMIN_KEY မထည့်ရသေးပါ။");
+  if (!adminKeyOk(req.query.key)) return res.status(401).type("text").send("Key မှားနေပါသည်။");
+  const now = Date.now();
+  const list = [...clients.entries()].sort((a, b) => b[1].last - a[1].last);
+  const active24 = list.filter(([, c]) => now - c.last < 24 * 3600 * 1000).length;
+  const totalJobs = list.reduce((a, [, c]) => a + c.jobs, 0);
+  const totalOk = list.reduce((a, [, c]) => a + c.ok, 0);
+  const totalFail = list.reduce((a, [, c]) => a + c.fail, 0);
+  const rows = list.slice(0, 200).map(([id, c]) =>
+    `<tr><td>${esc(id.slice(0, 8))}…</td><td>${c.jobs}</td><td>${c.ok}</td><td>${c.fail}</td><td>${esc(fmtTime(c.last))}</td><td>${esc(fmtTime(c.first))}</td></tr>`
+  ).join("");
+  res.type("html").send(`<!DOCTYPE html><html lang="my"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE Admin</title>
+<style>body{margin:0;padding:16px;background:#0b1020;color:#f1f5ff;font-family:system-ui,sans-serif}h1{font-size:1.1rem;margin:0 0 12px}
+.g{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:14px}.g div{background:#141b31;border:1px solid #2a3558;border-radius:12px;padding:10px;text-align:center}
+.g b{display:block;font-size:1.3rem;color:#22d3ee}.g span{font-size:.7rem;color:#8d9bc2}.w{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:.78rem;white-space:nowrap}
+th,td{padding:8px 6px;border-bottom:1px solid #2a3558;text-align:left}th{color:#8d9bc2}</style></head><body>
+<h1>SOE AI TRANSLATOR · Admin</h1>
+<div class="g"><div><b>${list.length}</b><span>စက်စုစုပေါင်း</span></div><div><b>${active24}</b><span>၂၄ နာရီအတွင်း</span></div><div><b>${totalJobs}</b><span>အလုပ်စုစုပေါင်း</span></div>
+<div><b>${totalOk}</b><span>အောင်မြင်</span></div><div><b>${totalFail}</b><span>မအောင်မြင်</span></div><div><b>${queue.length}/${running}</b><span>တန်းစီ/လုပ်နေ</span></div></div>
+<div class="w"><table><tr><th>ID</th><th>အလုပ်</th><th>OK</th><th>Fail</th><th>နောက်ဆုံး</th><th>ပထမဆုံး</th></tr>${rows || '<tr><td colspan="6">မရှိသေးပါ</td></tr>'}</table></div>
+<p style="color:#8d9bc2;font-size:.72rem">Server ပြန်စရင် စာရင်း ပျက်သွားပါမည်။</p></body></html>`);
+});
 
 app.post("/api/translate", rateLimit, upload.single("video"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Video ဖိုင် မပါပါ။" });
@@ -1094,8 +1150,10 @@ app.post("/api/translate", rateLimit, upload.single("video"), (req, res) => {
   }
 
   const jobId = crypto.randomUUID();
+  const cid = clientIdOf(req);
+  noteClient(cid, "start");
   const job = {
-    id: jobId, deviceId: devId, quotaDay: quota ? quota.day : null,
+    id: jobId, clientId: cid, deviceId: devId, quotaDay: quota ? quota.day : null,
     status: "queued", progress: 1, message: "အလုပ်စတင်ရန် စီစဉ်နေပါသည်...",
     createdAt: Date.now(), updatedAt: Date.now()
   };
