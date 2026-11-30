@@ -12,26 +12,30 @@ import crypto from "node:crypto";
 
 const app = express();
 const PORT = process.env.PORT || 3000;
+app.set("trust proxy", 1);
 
-// ALLOWED_ORIGIN ထည့်ထားရင် အဲဒီ website ကပဲ လက်ခံ (မထည့်ရင် အရင်အတိုင်း)
-app.use(cors(process.env.ALLOWED_ORIGIN ? { origin: process.env.ALLOWED_ORIGIN.split(",") } : undefined));
-app.set("trust proxy", true); // Render proxy နောက်က IP မှန်ရန်
+app.use(cors());
 app.use(express.json({ limit: "10mb" }));
 
-// APP_SECRET ထည့်ထားရင် x-app-secret header တူမှ /api/* သုံးခွင့်ပေး (မထည့်ရင် စစ်မည်မဟုတ်)
-app.use("/api", (req, res, next) => {
-  const secret = process.env.APP_SECRET;
-  if (!secret || req.method === "OPTIONS") return next();
-  if (req.get("x-app-secret") === secret) return next();
-  // download link ကို <video src> နဲ့ တိုက်ရိုက်ဖွင့်တတ်လို့ query ကိုလည်း လက်ခံ
-  if (req.query.secret === secret) return next();
-  return res.status(401).json({ error: "ခွင့်ပြုချက် မရှိပါ။" });
-});
+const geminiKeys = (process.env.GEMINI_API_KEYS || process.env.GEMINI_API_KEY || "")
+  .split(",")
+  .map((k) => k.trim())
+  .filter(Boolean);
+const groqKey = process.env.GROQ_API_KEY;
+const APP_SECRET = process.env.APP_SECRET || "";
 
-const apiKey = process.env.GEMINI_API_KEY;
-const groqKey = process.env.GROQ_API_KEY; // အခမဲ့ Whisper (စကားနားထောင်ရန်)
-// TTS model များသည် v1beta လိုအပ်သည်
-const ai = apiKey ? new GoogleGenAI({ apiKey, httpOptions: { apiVersion: "v1beta" } }) : null;
+let keyIndex = 0;
+function getAiClient() {
+  if (!geminiKeys.length) return null;
+  const key = geminiKeys[keyIndex % geminiKeys.length];
+  return new GoogleGenAI({ apiKey: key, httpOptions: { apiVersion: "v1beta" } });
+}
+function rotateGeminiKey() {
+  if (geminiKeys.length > 1) {
+    keyIndex = (keyIndex + 1) % geminiKeys.length;
+    console.log(`[gemini] rotated to key #${(keyIndex % geminiKeys.length) + 1}`);
+  }
+}
 
 /* ---------------- settings ---------------- */
 const TEXT_MODELS = [
@@ -49,42 +53,42 @@ const TTS_MODELS = [
   "gemini-2.5-flash-preview-tts"
 ].filter(Boolean);
 
-// ပြန်ဆိုမည့်ဘာသာ (target): မြန်မာ / ထိုင်း / အင်္ဂလိပ် / တရုတ်
-// အသံကို နူးညံ့တဲ့ voice တွေနဲ့ ရွေးထားသည်
 const TARGETS = {
   my: { label: "Myanmar (Burmese)", mm: "my", edge: { male: "my-MM-ThihaNeural", female: "my-MM-NilarNeural" } },
   th: { label: "Thai", mm: "th", edge: { male: "th-TH-NiwatNeural", female: "th-TH-PremwadeeNeural" } },
-  en: { label: "English", mm: "en", edge: { male: "en-US-GuyNeural", female: "en-US-AriaNeural" } },
+  en: { label: "English", mm: "en", edge: { male: "en-US-GuyNeural", female: "en-US-JennyNeural" } },
   zh: { label: "Simplified Chinese (Mandarin)", mm: "zh-CN", edge: { male: "zh-CN-YunxiNeural", female: "zh-CN-XiaoxiaoNeural" } }
 };
 const getTarget = (code) => TARGETS[code] || TARGETS.my;
 
-// Gemini အသံ — နူးညံ့သော voice များ (Achernar = soft, Algieba = smooth)
-const VOICES = { male: "Algieba", female: "Achernar" };
-const normalizeVoice = (v) => (v === "female" ? "female" : "male");
+const CHARS_PER_SEC = { my: 11, th: 11, en: 15, zh: 4.5 };
 
-// နူးညံ့စေရန် Edge အသံ ညှိချက် (Render env ထဲက EDGE_RATE / EDGE_PITCH နဲ့ ပြောင်းလို့ရ)
-// rate နည်းနည်းနှေး၊ pitch နည်းနည်းနိမ့် = ပိုနူးညံ့
-const EDGE_RATE = process.env.EDGE_RATE || "-6%";
-const EDGE_PITCH = process.env.EDGE_PITCH || "-2Hz";
-// Gemini TTS အတွက် ပုံစံညွှန်ကြားချက်
-const GEMINI_STYLE = "Say this in a soft, gentle, warm and calm voice, like a kind storyteller: ";
-
+// အသံ ၂ မျိုးပဲ: B ယောက်ျား၊ G မိန်းကလေး (သဘာဝအသံ၊ မြှင့်/နှေး မညှိ)
+const PROFILES = {
+  B: { edge: "male",   pitch: "+0Hz", rate: "+0%", gem: "Charon", style: "a calm man" },
+  G: { edge: "female", pitch: "+0Hz", rate: "+0%", gem: "Kore",   style: "a calm woman" }
+};
+const TAG_MAP = { B: "B", C: "B", M: "B", OM: "B", G: "G", F: "G", OF: "G" };
+const normTag = (t) => TAG_MAP[String(t || "").toUpperCase()] || null;
+const isFemaleTag = (t) => normTag(t) === "G";
+const SOFT_VOICE = process.env.SOFT_VOICE !== "false";
+// အင်္ဂလိပ်ညွှန်ကြားချက်ကို Gemini က အသံထွက်ဖတ်မိနိုင်လို့ ပုံသေ ပိတ်ထားသည်
+const GEMINI_STYLE_PROMPT = process.env.GEMINI_STYLE_PROMPT === "true";
+// ဗီဒီယိုတစ်ခုလုံး အသံတစ်မျိုးတည်း (ရွေးထားတဲ့ အမျိုးသား/အမျိုးသမီး)။ SINGLE_VOICE=false ဆိုရင် အသံခွဲမယ်
+const SINGLE_VOICE = process.env.SINGLE_VOICE !== "false";
 const MAX_VIDEO_SECONDS = 7 * 60;
 const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
 const TTS_SAMPLE_RATE = 24000;
-const MAX_TEMPO = 1.6;                 // အသံမပျက်စေဘဲ အများဆုံး မြန်နိုင်သည့်နှုန်း
-const GEMINI_TIMEOUT_MS = 90 * 1000;   // Gemini တစ်ခါခေါ်တာ ၉၀ စက္ကန့်ထက် မကြာစေရ
-const TTS_CONCURRENCY = Number(process.env.TTS_CONCURRENCY) || 4; // အရင် ၂ → ၄ (မြန်စေရန်)
-const MAX_ACTIVE_JOBS = Number(process.env.MAX_ACTIVE_JOBS) || 2;  // တပြိုင်နက် လုပ်နိုင်သည့် job
-const EDGE_CHUNK = 800;                // Edge အတွက် chunk ကြီးလိုက်ရင် request နည်း
-const GEMINI_CHUNK = 450;
-// TTS_ENGINE=gemini ထားရင် Gemini အသံတစ်မျိုးတည်းသုံး၊ မဟုတ်ရင် Edge တစ်မျိုးတည်းသုံး (ရောမသုံးပါ)
-const TTS_PRIORITY = (process.env.TTS_ENGINE || "edge").toLowerCase();
+const MAX_TEMPO = Math.min(2, Number(process.env.MAX_TEMPO) || 1.7);
+const GEMINI_TIMEOUT_MS = 90 * 1000;
+const TTS_CONCURRENCY = 2;
+const JOB_CONCURRENCY = Number(process.env.JOB_CONCURRENCY) || 1;
+const RATE_LIMIT_PER_HOUR = Number(process.env.RATE_LIMIT_PER_HOUR) || 30;
+const TTS_PRIORITY = (process.env.TTS_PRIORITY || "edge").toLowerCase();
+const MERGE_SHORT = process.env.MERGE_SHORT === "true";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Google error က JSON ပါလာတတ်လို့ အဓိကစာကိုပဲ ဆွဲထုတ်
 function shortError(err, max = 160) {
   let msg = String(err?.message || err || "");
   try {
@@ -94,13 +98,99 @@ function shortError(err, max = 160) {
   return msg.replace(/\s+/g, " ").slice(0, max);
 }
 
+/* ---------------- auth + rate limit ---------------- */
+app.use("/api", (req, res, next) => {
+  if (!APP_SECRET) return next();
+  const given = req.get("x-app-secret") || req.query.key;
+  if (given !== APP_SECRET) return res.status(401).json({ error: "ခွင့်ပြုချက် မရှိပါ။" });
+  next();
+});
+
+const hits = new Map();
+function rateLimit(req, res, next) {
+  const now = Date.now();
+  const list = (hits.get(req.ip) || []).filter((t) => now - t < 3600 * 1000);
+  if (list.length >= RATE_LIMIT_PER_HOUR) {
+    return res.status(429).json({ error: "တစ်နာရီအတွင်း အကြိမ်များလွန်းပါသည်။ ခဏစောင့်ပါ။" });
+  }
+  list.push(now);
+  hits.set(req.ip, list);
+  next();
+}
+
+/* ---------------- daily quota ---------------- */
+const QUOTA_ENABLED = process.env.QUOTA_ENABLED === "true";
+const DAILY_FREE = Number(process.env.DAILY_FREE) || 3;
+const MAX_ADS_PER_DAY = Number(process.env.MAX_ADS_PER_DAY) || 10;
+const AD_COOLDOWN_MS = Number(process.env.AD_COOLDOWN_MS) || 15 * 1000;
+const usage = new Map();
+
+const dayKey = () => new Date(Date.now() + 6.5 * 3600 * 1000).toISOString().slice(0, 10);
+
+function getUsage(id) {
+  const day = dayKey();
+  let u = usage.get(id);
+  if (!u || u.day !== day) {
+    u = { day, used: 0, ads: 0, lastAd: 0 };
+    usage.set(id, u);
+  }
+  return u;
+}
+const remainingOf = (u) => Math.max(0, DAILY_FREE + u.ads - u.used);
+
+function deviceId(req) {
+  const id = String(req.get("x-device-id") || req.query.deviceId || "").trim();
+  return /^[\w-]{8,64}$/.test(id) ? id : null;
+}
+
+function refundQuota(job) {
+  if (!job.deviceId || job.refunded) return;
+  const u = getUsage(job.deviceId);
+  if (u.day === job.quotaDay) u.used = Math.max(0, u.used - 1);
+  job.refunded = true;
+}
+
+app.get("/api/quota", (req, res) => {
+  const id = deviceId(req);
+  if (!id) return res.status(400).json({ error: "x-device-id မပါပါ။" });
+  const u = getUsage(id);
+  res.json({
+    remaining: remainingOf(u),
+    freePerDay: DAILY_FREE,
+    adsWatched: u.ads,
+    canWatchAd: u.ads < MAX_ADS_PER_DAY
+  });
+});
+
+app.post("/api/reward-ad", (req, res) => {
+  const id = deviceId(req);
+  if (!id) return res.status(400).json({ error: "x-device-id မပါပါ။" });
+  const u = getUsage(id);
+  if (u.ads >= MAX_ADS_PER_DAY) {
+    return res.status(429).json({ error: "ယနေ့ ကြော်ငြာကြည့်ခွင့် ကုန်သွားပါပြီ။", remaining: remainingOf(u) });
+  }
+  if (Date.now() - u.lastAd < AD_COOLDOWN_MS) {
+    return res.status(429).json({ error: "ခဏစောင့်ပြီး ပြန်စမ်းပါ။", remaining: remainingOf(u) });
+  }
+  u.ads++;
+  u.lastAd = Date.now();
+  res.json({ remaining: remainingOf(u) });
+});
+
 /* ---------------- basic routes ---------------- */
 app.get("/", (req, res) => {
   res.json({ status: "ok", service: "SOE AI TRANSLATOR Backend" });
 });
 
 app.get("/health", (req, res) => {
-  res.json({ ok: true, hasApiKey: Boolean(apiKey), hasGroqKey: Boolean(groqKey), hasFfmpeg: Boolean(ffmpegPath) });
+  res.json({
+    ok: true,
+    hasApiKey: geminiKeys.length > 0,
+    geminiKeyCount: geminiKeys.length,
+    hasGroqKey: Boolean(groqKey),
+    hasFfmpeg: Boolean(ffmpegPath),
+    singleVoice: SINGLE_VOICE
+  });
 });
 
 /* ---------------- Gemini helpers ---------------- */
@@ -117,36 +207,51 @@ const modelCooldown = new Map();
 function coolDown(model, err) {
   const m = String(err?.message || err);
   let ms = 0;
-  if (/PerDay|per day/i.test(m)) ms = 60 * 60 * 1000;
-  else if (/429|RESOURCE_EXHAUSTED/i.test(m)) ms = 2 * 60 * 1000;
-  else if (/503|UNAVAILABLE|abort|timeout|timed out/i.test(m)) ms = 2 * 60 * 1000;
-  else if (/404|NOT_FOUND|no longer available/i.test(m)) ms = 6 * 60 * 60 * 1000;
+  if (/PerDay|per day/i.test(m)) {
+    ms = 60 * 60 * 1000;
+    rotateGeminiKey();
+  } else if (/429|RESOURCE_EXHAUSTED/i.test(m)) {
+    ms = 2 * 60 * 1000;
+    rotateGeminiKey();
+  } else if (/503|UNAVAILABLE|abort|timeout|timed out/i.test(m)) {
+    ms = 2 * 60 * 1000;
+  } else if (/404|NOT_FOUND|no longer available/i.test(m)) {
+    ms = 6 * 60 * 60 * 1000;
+  }
   if (ms) modelCooldown.set(model, Date.now() + ms);
 }
 
 async function generateText(contents) {
-  if (!ai) throw new Error("GEMINI_API_KEY မရှိပါ။");
+  if (!geminiKeys.length) throw new Error("GEMINI_API_KEY မရှိပါ။");
   let order = [...new Set([workingTextModel, ...TEXT_MODELS].filter(Boolean))];
   const active = order.filter((m) => (modelCooldown.get(m) || 0) <= Date.now());
   if (active.length) order = active;
   const errors = [];
   for (const model of order) {
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents,
-        config: { abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) }
-      });
-      const text = (response.text || "").trim();
-      if (text) {
-        workingTextModel = model;
-        return text;
+    for (let kTry = 0; kTry < Math.max(1, geminiKeys.length); kTry++) {
+      const client = getAiClient();
+      try {
+        const response = await client.models.generateContent({
+          model,
+          contents,
+          config: { abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS) }
+        });
+        const text = (response.text || "").trim();
+        if (text) {
+          workingTextModel = model;
+          return text;
+        }
+        errors.push(`${model}: ရလဒ်အလွတ်`);
+        break;
+      } catch (err) {
+        console.error(`Model ${model} failed:`, err.message);
+        coolDown(model, err);
+        if (/429|RESOURCE_EXHAUSTED|PerDay|per day/i.test(String(err?.message || err)) && geminiKeys.length > 1) {
+          continue;
+        }
+        errors.push(`${model}: ${shortError(err)}`);
+        break;
       }
-      errors.push(`${model}: ရလဒ်အလွတ်`);
-    } catch (err) {
-      console.error(`Model ${model} failed:`, err.message);
-      coolDown(model, err);
-      errors.push(`${model}: ${shortError(err)}`);
     }
   }
   throw new Error("Gemini မအောင်မြင်ပါ။ " + (errors.join(" | ") || "model မရပါ။"));
@@ -171,21 +276,21 @@ function decodeAudio(buf, mime = "") {
 }
 
 let workingTtsModel = null;
-async function geminiTtsChunk(text, voiceKey) {
-  const voiceName = VOICES[voiceKey] || VOICES.male;
+async function ttsChunk(text, voiceName, style = "") {
+  if (!geminiKeys.length) throw new Error("GEMINI_API_KEY မရှိပါ။");
+  const spokenText = style ? `${style}: ${text}` : text;
   const order = [...new Set([workingTtsModel, ...TTS_MODELS].filter(Boolean))];
   const errors = [];
   for (const model of order) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      const client = getAiClient();
       try {
-        const response = await ai.models.generateContent({
+        const response = await client.models.generateContent({
           model,
-          contents: [{ role: "user", parts: [{ text: GEMINI_STYLE + text }] }],
+          contents: [{ role: "user", parts: [{ text: spokenText }] }],
           config: {
             responseModalities: ["AUDIO"],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName } }
-            },
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
             abortSignal: AbortSignal.timeout(GEMINI_TIMEOUT_MS)
           }
         });
@@ -196,71 +301,93 @@ async function geminiTtsChunk(text, voiceKey) {
         return decodeAudio(Buffer.from(part.inlineData.data, "base64"), part.inlineData.mimeType || "");
       } catch (err) {
         console.error(`TTS ${model} attempt ${attempt + 1} failed:`, err.message);
+        if (/429|RESOURCE_EXHAUSTED|PerDay|per day/i.test(String(err?.message || err))) {
+          rotateGeminiKey();
+        }
         if (attempt === 1) errors.push(`${model}: ${shortError(err)}`);
-        await sleep(1000);
+        else await sleep(2000);
       }
     }
   }
   throw new Error("TTS မအောင်မြင်ပါ။ " + (errors.join(" | ") || "model မရပါ။"));
 }
 
-/* ---------------- အခမဲ့ အသံ (Microsoft Edge TTS) ---------------- */
-// SSML ကို ပျက်စေတတ်တဲ့ & < > ကို ဖယ် (library က ကိုယ်တိုင် escape လုပ်သည့် version တွေမှာ နှစ်ထပ်မဖြစ်စေရန်)
-function sanitizeForEdge(t) {
-  return t.replace(/[&<>]/g, " ");
-}
-
-// raw PCM format ရှိရင် ffmpeg မလိုတော့ဘဲ မြန်သည်။ မရှိတဲ့ version ဆိုရင် webm နဲ့ အရင်လိုလုပ်
-const EDGE_RAW = OUTPUT_FORMAT.RAW_24KHZ_16BIT_MONO_PCM;
-
-async function edgeTtsChunk(text, voiceKey, dir, idx, target) {
+/* ---------------- Edge TTS (အခမဲ့) ---------------- */
+async function edgeTtsChunk(text, profile, dir, idx, target) {
   const tts = new MsEdgeTTS();
-  const edgeVoices = getTarget(target).edge;
-  await tts.setMetadata(
-    edgeVoices[voiceKey] || edgeVoices.male,
-    EDGE_RAW || OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS
-  );
-  // rate / pitch ကို နူးညံ့အောင် ညှိ (library version အဟောင်းဆိုရင် ဒီ option ကို လျစ်လျူရှုမည်)
-  const { audioStream } = await tts.toStream(sanitizeForEdge(text), { rate: EDGE_RATE, pitch: EDGE_PITCH });
-  const bufs = [];
-  await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Edge TTS အချိန်ကြာလွန်းသည်")), 40000);
-    const done = () => { clearTimeout(timer); resolve(); };
-    audioStream.on("data", (d) => bufs.push(d));
-    audioStream.on("end", done);
-    audioStream.on("close", done);
-    audioStream.on("error", (e) => { clearTimeout(timer); reject(e); });
-  });
-  const audio = Buffer.concat(bufs);
-  if (audio.length < 200) throw new Error("Edge TTS မှ အသံ ပြန်မလာပါ။");
-
-  if (EDGE_RAW) {
-    return { pcm: audio, rate: TTS_SAMPLE_RATE };
+  try {
+    const voices = getTarget(target).edge;
+    await tts.setMetadata(
+      voices[profile.edge] || voices.male,
+      OUTPUT_FORMAT.WEBM_24KHZ_16BIT_MONO_OPUS
+    );
+    const neutral = profile.rate === "+0%" && profile.pitch === "+0Hz";
+    const { audioStream } = neutral
+      ? await tts.toStream(text)
+      : await tts.toStream(text, { rate: profile.rate, pitch: profile.pitch });
+    const bufs = [];
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("Edge TTS အချိန်ကြာလွန်းသည်")), 40000);
+      const done = () => { clearTimeout(timer); resolve(); };
+      audioStream.on("data", (d) => bufs.push(d));
+      audioStream.on("end", done);
+      audioStream.on("close", done);
+      audioStream.on("error", (e) => { clearTimeout(timer); reject(e); });
+    });
+    const audio = Buffer.concat(bufs);
+    if (audio.length < 200) throw new Error("Edge TTS မှ အသံ ပြန်မလာပါ။");
+    const inFile = path.join(dir, `edge-${idx}.webm`);
+    const outFile = path.join(dir, `edge-${idx}.pcm`);
+    fs.writeFileSync(inFile, audio);
+    await runFfmpeg(["-i", inFile, "-f", "s16le", "-ar", String(TTS_SAMPLE_RATE), "-ac", "1", outFile]);
+    return { pcm: fs.readFileSync(outFile), rate: TTS_SAMPLE_RATE };
+  } finally {
+    try { if (typeof tts.close === "function") tts.close(); } catch (e) { /* ignore */ }
   }
-  const inFile = path.join(dir, `edge-${idx}.webm`);
-  const outFile = path.join(dir, `edge-${idx}.pcm`);
-  fs.writeFileSync(inFile, audio);
-  await runFfmpeg(["-i", inFile, "-f", "s16le", "-ar", String(TTS_SAMPLE_RATE), "-ac", "1", outFile]);
-  return { pcm: fs.readFileSync(outFile), rate: TTS_SAMPLE_RATE };
 }
 
-// job တစ်ခုလုံးကို engine တစ်မျိုးတည်းနဲ့ ဖတ်သည် (chunk တစ်ခုချင်း engine မပြောင်းပါ)
-async function synthChunk(engine, text, voiceKey, dir, idx, target) {
-  if (engine === "gemini") {
-    if (!ai) throw new Error("GEMINI_API_KEY မရှိပါ။");
-    return await geminiTtsChunk(text, voiceKey);
-  }
+async function edgeWithRetry(text, profile, dir, idx, target) {
   let lastErr;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      return await edgeTtsChunk(text, voiceKey, dir, idx, target);
+      return await edgeTtsChunk(text, profile, dir, idx, target);
     } catch (err) {
       lastErr = err;
       console.error(`Edge TTS attempt ${attempt + 1} failed:`, err.message);
-      await sleep(500);
+      if (attempt === 0) await sleep(600);
     }
   }
   throw lastErr;
+}
+
+function profileFor(voiceKey, tag) {
+  const t = normTag(tag) || (voiceKey === "female" ? "G" : "B");
+  return PROFILES[t];
+}
+
+function geminiStyle(profile) {
+  if (!GEMINI_STYLE_PROMPT) return "";
+  return `Say ${SOFT_VOICE ? "softly and gently, " : ""}in the voice of ${profile.style}`;
+}
+
+async function synthChunk(text, voiceKey, dir, idx, target, tag = "B") {
+  const profile = profileFor(voiceKey, tag);
+  const gem = () => ttsChunk(text, profile.gem, geminiStyle(profile));
+  if (TTS_PRIORITY === "gemini" && geminiKeys.length) {
+    try {
+      return await gem();
+    } catch (err) {
+      console.error("Gemini TTS failed, falling back to Edge:", err.message);
+      return await edgeWithRetry(text, profile, dir, idx, target);
+    }
+  }
+  try {
+    return await edgeWithRetry(text, profile, dir, idx, target);
+  } catch (err) {
+    console.error("Edge TTS failed twice, falling back to Gemini:", err.message);
+    if (!geminiKeys.length) throw err;
+    return await gem();
+  }
 }
 
 function splitForTts(text, max = 450) {
@@ -285,66 +412,6 @@ function splitForTts(text, max = 450) {
   if (current.trim()) chunks.push(current.trim());
   return chunks;
 }
-
-// Gemini က ထည့်လာတတ်တဲ့ tag / markdown / မှတ်ချက်တွေကို ဖယ်ပြီး စာသားသန့်သန့်ပဲ ယူသည်
-function cleanNarration(text) {
-  return String(text || "")
-    .replace(/\*\*|__|`/g, "")
-    .replace(/^\s*[\[(]\s*(?:M|F|C|MALE|FEMALE|CHILD|SPEAKER\s*\d*)\s*[\])]\s*[:：-]?\s*/gim, "")
-    .replace(/\[(?:M|F|C)\]/gi, "")
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean)
-    .join(" ")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
-
-// အသံတစ်မျိုးတည်းနဲ့ ဖတ်မည့် အပိုင်းများ
-function buildSegments(scriptText, voice, maxLen) {
-  const voiceKey = normalizeVoice(voice);
-  return splitForTts(cleanNarration(scriptText), maxLen).map((text) => ({ voiceKey, text }));
-}
-
-/* ---------------- diagnostic ---------------- */
-app.get("/api/test-gemini", async (req, res) => {
-  if (!ai) return res.status(500).json({ ok: false, error: "GEMINI_API_KEY မရှိပါ။" });
-  try {
-    const text = await generateText("Reply with the single word: OK");
-    res.json({ ok: true, textModel: workingTextModel, reply: text.slice(0, 40) });
-  } catch (err) {
-    res.status(500).json({ ok: false, error: err.message });
-  }
-});
-
-/* ---------------- text translate ---------------- */
-app.post("/api/text-translate", async (req, res) => {
-  try {
-    const { text, sourceLanguage = "auto", targetLanguage = "my" } = req.body || {};
-
-    if (!text || !String(text).trim()) {
-      return res.status(400).json({ error: "ဘာသာပြန်မည့်စာသား လိုအပ်ပါသည်။" });
-    }
-    if (!ai) {
-      return res.status(500).json({
-        error: "Render Environment ထဲတွင် GEMINI_API_KEY မရှိသေးပါ။"
-      });
-    }
-
-    const T = getTarget(targetLanguage).label;
-    const prompt =
-      `Translate the following ${languageLabel(sourceLanguage)} text into natural, soft, and clear ${T}. ` +
-      `Return ONLY the translated ${T} text without explanations or quotes:\n\n${text}`;
-
-    const translatedText = await generateText(prompt);
-    return res.json({ translatedText });
-  } catch (err) {
-    console.error("Translate error:", err);
-    return res.status(500).json({
-      error: err.message || "Server ဘက်တွင် ဘာသာပြန် Error တက်နေပါသည်။"
-    });
-  }
-});
 
 /* ---------------- ffmpeg helpers ---------------- */
 function runFfmpeg(args) {
@@ -376,6 +443,218 @@ function probeVideo(file) {
   });
 }
 
+/* ---------------- timing helpers ---------------- */
+const TS_PREFIX = /^\s*\[?\s*\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?\s*\]?\s*[|:]?\s*/;
+
+function parseTimedSegments(scriptText, duration, fallbackVoice = "male") {
+  const lines = String(scriptText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const out = [];
+  for (const line of lines) {
+    const m = line.match(/^\[(OM|OF|M|F|B|G|C)\]\s*\[?\s*(\d+(?:\.\d+)?)\s*[-–]\s*(\d+(?:\.\d+)?)\s*\]?\s*[|:]?\s*(.+)$/i);
+    if (!m) continue;
+    const tag = normTag(m[1]) || (fallbackVoice === "female" ? "G" : "B");
+    const start = Number(m[2]);
+    const end = Number(m[3]);
+    const text = m[4].trim();
+    if (!text || !(end > start) || start > duration + 1) continue;
+    out.push({
+      tag,
+      voiceKey: isFemaleTag(tag) ? "female" : "male",
+      text,
+      start: Math.min(start, Math.max(0, duration - 0.3)),
+      end: Math.min(end, duration)
+    });
+  }
+  if (!lines.length || out.length < Math.ceil(lines.length * 0.6)) return [];
+  out.sort((a, b) => a.start - b.start);
+  return out;
+}
+
+function detectSpeech(audioPath, duration) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(ffmpegPath, [
+      "-hide_banner", "-nostats", "-i", audioPath,
+      "-af", "silencedetect=noise=-28dB:d=0.4",
+      "-f", "null", "-"
+    ]);
+    let err = "";
+    p.stderr.on("data", (d) => { err += d; if (err.length > 200000) err = err.slice(-200000); });
+    p.on("error", reject);
+    p.on("close", () => {
+      const starts = [...err.matchAll(/silence_start:\s*(-?[\d.]+)/g)].map((m) => Number(m[1]));
+      const ends = [...err.matchAll(/silence_end:\s*([\d.]+)/g)].map((m) => Number(m[1]));
+      let speechStart = 0;
+      if (starts.length && starts[0] <= 0.15 && ends.length) speechStart = ends[0];
+      let speechEnd = duration;
+      if (starts.length > ends.length) speechEnd = Math.max(speechStart, starts[starts.length - 1]);
+      resolve({ speechStart, speechEnd, onsets: ends });
+    });
+  });
+}
+
+function calibrateTimed(timed, sp, duration) {
+  const gs = Math.min(...timed.map((t) => t.start));
+  const ge = Math.max(...timed.map((t) => t.end));
+  const span = ge - gs;
+  const real = sp.speechEnd - sp.speechStart;
+  console.log(`[calibrate] gemini ${gs.toFixed(1)}-${ge.toFixed(1)}s, real speech ${sp.speechStart.toFixed(1)}-${sp.speechEnd.toFixed(1)}s`);
+  let out = timed.map((t) => ({ ...t }));
+  if (span > 1 && real > 1 && (Math.abs(ge - sp.speechEnd) > 1 || Math.abs(gs - sp.speechStart) > 0.8)) {
+    const k = real / span;
+    out = out.map((t) => ({
+      ...t,
+      start: sp.speechStart + (t.start - gs) * k,
+      end: sp.speechStart + (t.end - gs) * k
+    }));
+  }
+  const onsets = [sp.speechStart, ...sp.onsets];
+  const used = new Set();
+  out = out.map((t) => {
+    let best = null, bd = 1.2;
+    for (const o of onsets) {
+      const d = Math.abs(o - t.start);
+      if (d < bd && !used.has(o)) { bd = d; best = o; }
+    }
+    if (best !== null) {
+      used.add(best);
+      const shift = best - t.start;
+      return { ...t, start: best, end: t.end + shift };
+    }
+    return t;
+  });
+  out.sort((a, b) => a.start - b.start);
+  for (const t of out) {
+    t.start = Math.min(Math.max(0, t.start), Math.max(0, duration - 0.3));
+    t.end = Math.min(duration, Math.max(t.end, t.start + 0.3));
+  }
+  return out;
+}
+
+function autoTime(segments, sp) {
+  const total = segments.reduce((a, s) => a + s.text.length, 0) || 1;
+  const span = Math.max(1, sp.speechEnd - sp.speechStart);
+  let t = sp.speechStart;
+  return segments.map((s) => {
+    const d = (span * s.text.length) / total;
+    const o = { ...s, start: t, end: t + d };
+    t += d;
+    return o;
+  });
+}
+
+async function synthSegment(seg, dir, idx, target) {
+  const pieces = splitForTts(seg.text, 450);
+  const outs = [];
+  for (let k = 0; k < pieces.length; k++) {
+    outs.push(await synthChunk(pieces[k], seg.voiceKey, dir, `${idx}_${k}`, target, seg.tag));
+  }
+  return { pcm: Buffer.concat(outs.map((o) => o.pcm)), rate: outs[0].rate };
+}
+
+async function tempoPcm(pcm, rate, t, dir, idx) {
+  const inF = path.join(dir, `seg-${idx}.pcm`);
+  const outF = path.join(dir, `seg-${idx}-t.pcm`);
+  fs.writeFileSync(inF, pcm);
+  await runFfmpeg([
+    "-f", "s16le", "-ar", String(rate), "-ac", "1", "-i", inF,
+    "-filter:a", `atempo=${t.toFixed(3)}`,
+    "-f", "s16le", "-ar", String(rate), "-ac", "1", outF
+  ]);
+  return fs.readFileSync(outF);
+}
+
+async function buildTimeline(parts, timed, duration, rate, dir) {
+  const bytesPerSec = rate * 2;
+  const placed = [];
+  for (let i = 0; i < timed.length; i++) {
+    let pcm = parts[i].pcm;
+    const start = timed[i].start;
+    const nextStart = i + 1 < timed.length ? timed[i + 1].start : duration;
+    // VAD နဲ့ ရှာထားတဲ့ အပိုင်းဆိုရင် အသံက အဲဒီအပိုင်းအဆုံးကျော်ပြီး မပြောစေရ (တိတ်နေတဲ့နေရာမှာ မပြောစေဖို့)
+    const tol = timed[i].vad ? 0.4 : 1.5;
+    const hardEnd = Math.min(nextStart - 0.05, timed[i].end + tol, duration);
+    const slot = Math.max(0.5, hardEnd - start);
+    const dur = pcm.length / bytesPerSec;
+    if (dur > slot) {
+      pcm = await tempoPcm(pcm, rate, Math.min(dur / slot, MAX_TEMPO), dir, i);
+    }
+    const maxBytes = Math.floor(slot * bytesPerSec) & ~1;
+    if (pcm.length > maxBytes) {
+      pcm = Buffer.from(pcm.subarray(0, maxBytes));
+      const fade = Math.min(Math.floor(rate * 0.08), Math.floor(pcm.length / 2));
+      for (let k = 0; k < fade; k++) {
+        const off = pcm.length - 2 - k * 2;
+        pcm.writeInt16LE(Math.round(pcm.readInt16LE(off) * (k / fade)), off);
+      }
+    }
+    placed.push({ start, pcm });
+  }
+  const out = Buffer.alloc(Math.ceil(duration * rate) * 2);
+  for (const p of placed) {
+    const off = Math.floor(p.start * rate) * 2;
+    if (off >= out.length) continue;
+    const n = Math.min(p.pcm.length, out.length - off) & ~1;
+    for (let b = 0; b < n; b += 2) {
+      const v = out.readInt16LE(off + b) + p.pcm.readInt16LE(b);
+      out.writeInt16LE(Math.max(-32768, Math.min(32767, v)), off + b);
+    }
+  }
+  return out;
+}
+
+function parseSpeakerSegments(scriptText, fallbackVoice = "male") {
+  const defaultVoice = fallbackVoice === "female" ? "female" : "male";
+  const lines = String(scriptText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const raw = [];
+  for (const line of lines) {
+    const match = line.match(/^\[(OM|OF|M|F|B|G|C)\]\s*(.+)$/i);
+    const tag = match ? normTag(match[1]) : null;
+    const speech = (match ? match[2] : line).replace(TS_PREFIX, "").trim();
+    if (!speech) continue;
+    const voiceKey = tag ? (isFemaleTag(tag) ? "female" : "male") : defaultVoice;
+    raw.push({ tag: tag || (voiceKey === "female" ? "G" : "B"), voiceKey, text: speech });
+  }
+  const segments = [];
+  for (const s of raw) {
+    for (const part of splitForTts(s.text, 450)) {
+      segments.push({ tag: s.tag, voiceKey: s.voiceKey, text: part });
+    }
+  }
+  return segments;
+}
+
+/* ---------------- diagnostic ---------------- */
+app.get("/api/test-gemini", async (req, res) => {
+  if (!geminiKeys.length) return res.status(500).json({ ok: false, error: "GEMINI_API_KEY မရှိပါ။" });
+  try {
+    const text = await generateText("Reply with the single word: OK");
+    res.json({ ok: true, textModel: workingTextModel, reply: text.slice(0, 40) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+/* ---------------- text translate ---------------- */
+app.post("/api/text-translate", rateLimit, async (req, res) => {
+  try {
+    const { text, sourceLanguage = "auto", targetLanguage = "my" } = req.body || {};
+    if (!text || !String(text).trim()) {
+      return res.status(400).json({ error: "ဘာသာပြန်မည့်စာသား လိုအပ်ပါသည်။" });
+    }
+    if (!geminiKeys.length) {
+      return res.status(500).json({ error: "Render Environment ထဲတွင် GEMINI_API_KEY မရှိသေးပါ။" });
+    }
+    const prompt =
+      `Translate the following ${languageLabel(sourceLanguage)} text into natural, soft, and clear ${getTarget(targetLanguage).label}. ` +
+      `Return ONLY the translated ${getTarget(targetLanguage).label} text without explanations or quotes:\n\n${text}`;
+    const translatedText = await generateText(prompt);
+    return res.json({ translatedText });
+  } catch (err) {
+    console.error("Translate error:", err);
+    return res.status(500).json({ error: err.message || "Server ဘက်တွင် ဘာသာပြန် Error တက်နေပါသည်။" });
+  }
+});
+
 /* ---------------- jobs ---------------- */
 const jobs = new Map();
 const upload = multer({
@@ -391,12 +670,20 @@ function safeRm(p) {
   if (p) fs.rm(p, { recursive: true, force: true }, () => {});
 }
 
-/* ---------------- အခမဲ့ စကားနားထောင်ခြင်း (Groq Whisper) ---------------- */
-async function groqTranscribe(filePath, sourceLanguage) {
+class NoSpeechError extends Error {
+  constructor() {
+    super("ဗီဒီယိုထဲတွင် စကားပြောသံ မတွေ့ပါ။");
+    this.noSpeech = true;
+  }
+}
+
+/* ---- Groq Whisper ---- */
+async function groqTranscribeSegments(filePath, sourceLanguage) {
   const form = new FormData();
   form.append("file", new Blob([fs.readFileSync(filePath)], { type: "audio/mpeg" }), "audio.mp3");
   form.append("model", process.env.GROQ_STT_MODEL || "whisper-large-v3-turbo");
-  form.append("response_format", "json");
+  form.append("response_format", "verbose_json");
+  form.append("timestamp_granularities[]", "segment");
   form.append("temperature", "0");
   const lang = sourceLanguage === "en" ? "en" : sourceLanguage === "th" ? "th" : sourceLanguage === "my" ? "my" :
     String(sourceLanguage).startsWith("zh") ? "zh" : null;
@@ -410,14 +697,30 @@ async function groqTranscribe(filePath, sourceLanguage) {
   });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(`Groq ${r.status}: ${data?.error?.message || "error"}`);
-  return String(data.text || "").trim();
+  return (data.segments || [])
+    .filter((s) => String(s.text || "").trim().length > 1 && !(s.no_speech_prob > 0.6))
+    .map((s) => ({ start: Number(s.start), end: Number(s.end), text: String(s.text).trim() }));
 }
 
-// MyMemory က query တစ်ခုကို ၅၀၀ byte ပဲ လက်ခံလို့ chunk ကို သေးသေးထား (မြန်မာ/ထိုင်း/တရုတ်စာ ၃ byte/လုံး)
+function mergeShortSegments(segs, maxLen = 9) {
+  const out = [];
+  for (const s of segs) {
+    const last = out[out.length - 1];
+    if (last && (last.end - last.start < 1.5 || s.end - s.start < 0.8) &&
+        s.start - last.end < 0.6 && s.end - s.start <= maxLen) {
+      last.end = s.end;
+      last.text += " " + s.text;
+    } else {
+      out.push({ ...s });
+    }
+  }
+  return out;
+}
+
 async function myMemoryTranslate(text, sourceLanguage, targetLanguage = "my") {
   const from = sourceLanguage === "auto" ? "Autodetect" : sourceLanguage === "zh" ? "zh-CN" : sourceLanguage;
   const out = [];
-  for (const chunk of splitForTts(text, 150)) {
+  for (const chunk of splitForTts(text, 450)) {
     const url = "https://api.mymemory.translated.net/get?q=" + encodeURIComponent(chunk) +
       "&langpair=" + encodeURIComponent(from + "|" + getTarget(targetLanguage).mm);
     const r = await fetch(url, { signal: AbortSignal.timeout(20000) });
@@ -426,416 +729,379 @@ async function myMemoryTranslate(text, sourceLanguage, targetLanguage = "my") {
     if (!r.ok || !t || /MYMEMORY WARNING/i.test(t)) throw new Error("MyMemory ဘာသာပြန်မရပါ။");
     out.push(t);
   }
-  return out.join("\n");
+  return out.join(" ");
 }
 
-async function translateTranscript(transcript, sourceLanguage, targetLanguage = "my") {
-  const T = getTarget(targetLanguage).label;
-  const prompt =
-    `Translate the following ${languageLabel(sourceLanguage)} transcript into natural, soft, gentle, and clear ${T}, ` +
-    `suitable for smooth, warm voice narration. ` +
-    `Output ONLY ${T}. Do not include the original language, romanization, speaker labels, tags, notes or quotes. ` +
-    `Write one sentence per line:\n\n${transcript}`;
-  try {
-    return await generateText(prompt);
-  } catch (err) {
-    console.error("Gemini text translate failed, using MyMemory:", err.message);
-    return await myMemoryTranslate(transcript, sourceLanguage, targetLanguage);
-  }
-}
+async function translateSegments(segs, sourceLanguage, targetLanguage, audioBase64 = null, defaultTag = "B") {
+  const cps = CHARS_PER_SEC[targetLanguage] || 11;
+  const items = segs.map((s, i) => ({
+    id: i,
+    start: Number(s.start.toFixed(1)),
+    end: Number(s.end.toFixed(1)),
+    seconds: Number((s.end - s.start).toFixed(1)),
+    maxChars: Math.max(6, Math.round((s.end - s.start) * cps)),
+    text: s.text
+  }));
+  const common =
+    `Translate each item's "text" from ${languageLabel(sourceLanguage)} into natural, clear ${getTarget(targetLanguage).label} for voice dubbing. ` +
+    `STRICT RULE: each translation must be speakable within that item's "seconds", so it must NOT exceed "maxChars" characters. ` +
+    `Use short simple words, drop filler, keep the meaning. `;
 
-// Whisper က တိတ်ဆိတ်တဲ့နေရာမှာ ထုတ်တတ်တဲ့ အတုစာသား
-const WHISPER_GHOSTS = /^(thank you\.?|thanks for watching\.?|thanks\.?|bye\.?|you)$/i;
-
-async function speechToTranslation(audioPath, audioBase64, opts, job) {
-  if (groqKey) {
+  if (audioBase64) {
     try {
-      setJob(job, { progress: 20, message: "AI က စကားကို နားထောင်နေပါသည်..." });
-      const transcript = await groqTranscribe(audioPath, opts.sourceLanguage);
-      if (transcript.length < 2 || WHISPER_GHOSTS.test(transcript)) {
-        throw Object.assign(new Error("ဗီဒီယိုထဲတွင် စကားပြောသံ မတွေ့ပါ။"), { noSpeech: true });
+      const prompt =
+        `Listen to the audio. The items below are already timed (start/end seconds in this audio). ` + common +
+        `Also decide who is speaking in each item by listening to that time range, and set "voice" to one of: ` +
+        `B (male voice, boy) or G (female voice, girl). Use B for any male speaker and G for any female speaker. ` +
+        `Return ONLY a JSON array of objects like {"voice":"B","text":"..."}, exactly ${items.length} items, same order, no markdown, no explanations.\n\n` +
+        JSON.stringify(items);
+      const raw = await generateText([
+        { role: "user", parts: [{ inlineData: { mimeType: "audio/mp3", data: audioBase64 } }, { text: prompt }] }
+      ]);
+      const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
+      if (Array.isArray(arr) && arr.length === segs.length && arr.every((x) => String(x?.text || "").trim())) {
+        return arr.map((x) => ({ tag: normTag(x.voice) || defaultTag, text: String(x.text).trim() }));
       }
-      setJob(job, { progress: 28, message: "ဘာသာပြန်နေပါသည်..." });
-      return await translateTranscript(transcript, opts.sourceLanguage, opts.targetLanguage);
+      throw new Error("JSON အရေအတွက် မကိုက်ပါ။");
     } catch (err) {
-      if (err.noSpeech) throw err;
-      console.error("Groq path failed, falling back to Gemini audio:", err.message);
+      console.error("Gemini audio+translate failed, using text-only:", err.message);
     }
   }
-  setJob(job, { progress: 20, message: "စကားကို နားထောင်ပြီး ဘာသာပြန်နေပါသည်..." });
-  const T = getTarget(opts.targetLanguage).label;
+
+  try {
+    const prompt =
+      common +
+      `Return ONLY a JSON array of strings, exactly ${items.length} items, in the same order as the input, with no markdown and no explanations.\n\n` +
+      JSON.stringify(items.map(({ id, seconds, maxChars, text }) => ({ id, seconds, maxChars, text })));
+    const raw = await generateText(prompt);
+    const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
+    if (Array.isArray(arr) && arr.length === segs.length && arr.every((x) => String(x).trim())) {
+      return arr.map((x) => ({ tag: defaultTag, text: String(x).trim() }));
+    }
+    throw new Error("JSON အရေအတွက် မကိုက်ပါ။");
+  } catch (err) {
+    console.error("Gemini segment translate failed, using MyMemory:", err.message);
+    const out = [];
+    for (const s of segs) out.push({ tag: defaultTag, text: await myMemoryTranslate(s.text, sourceLanguage, targetLanguage) });
+    return out;
+  }
+}
+
+async function whisperPath(audioPath, opts, job) {
+  setJob(job, { progress: 20, message: "စကားပြောသံနဲ့ အချိန်တွေကို နားထောင်နေပါသည်..." });
+  let segs = await groqTranscribeSegments(audioPath, opts.sourceLanguage);
+  if (!segs.length) throw new NoSpeechError();
+  if (MERGE_SHORT) segs = mergeShortSegments(segs);
+  setJob(job, { progress: 28, message: "ဘာသာပြန်နေပါသည်..." });
+  const defaultTag = opts.voice === "female" ? "G" : "B";
+  // အသံတစ်မျိုးတည်းဆိုရင် အသံနားထောင်ပြီး ခွဲခြားစရာမလို → စာသားသက်သက်ပဲ ဘာသာပြန် (ပိုမြန်၊ quota သက်သာ)
+  const audioBase64 = geminiKeys.length && !SINGLE_VOICE ? fs.readFileSync(audioPath).toString("base64") : null;
+  const translated = await translateSegments(segs, opts.sourceLanguage, opts.targetLanguage, audioBase64, defaultTag);
+  return segs.map((s, i) => ({
+    tag: translated[i].tag,
+    voiceKey: isFemaleTag(translated[i].tag) ? "female" : "male",
+    text: translated[i].text,
+    start: s.start,
+    end: s.end
+  }));
+}
+
+async function geminiPath(audioBase64, opts, job, duration) {
+  setJob(job, {
+    progress: 20,
+    message: SINGLE_VOICE ? "စကားကို နားထောင်ပြီး ဘာသာပြန်နေပါသည်..." : "ယောက်ျား၊ မိန်းမ အသံများကို နားထောင်ပြီး ခွဲခြားဘာသာပြန်နေပါသည်..."
+  });
+  const cps = CHARS_PER_SEC[opts.targetLanguage] || 11;
   const prompt =
-    `Listen carefully to this audio (spoken language: ${languageLabel(opts.sourceLanguage)}). ` +
-    `Translate everything that is spoken into natural, soft, gentle, and clear ${T}, suitable for smooth, warm voice narration. ` +
-    `Output ONLY ${T}. Do not include the original language, romanization, speaker labels, tags, timestamps, notes or quotes. ` +
-    `Write one sentence per line. ` +
+    `Listen carefully to the actual voices in this audio (spoken language: ${languageLabel(opts.sourceLanguage)}). ` +
+    `Identify who is speaking each line by voice pitch and tone: use [B] for any male voice and [G] for any female voice. ` +
+    `Translate everything spoken into natural, clear ${getTarget(opts.targetLanguage).label} suitable for voice dubbing. ` +
+    `Write one sentence per line in EXACTLY this format: [B] 3.2-6.8 | translated sentence  (the two numbers are the start and end time in seconds, relative to the start of the audio, when that sentence is spoken in the ORIGINAL audio). Return ONLY these lines with no explanations. ` +
+    `TIMING RULE: the video is ${Math.round(duration)} seconds long. Each translated line must be speakable within its (end - start) seconds: at most about ${cps} characters per second. Use short simple words, no filler. Never make a line longer than the original speech. ` +
     `If there is no speech, return exactly: NO_SPEECH`;
+
   const text = await generateText([
     { role: "user", parts: [{ inlineData: { mimeType: "audio/mp3", data: audioBase64 } }, { text: prompt }] }
   ]);
-  if (/^NO_SPEECH$/i.test(text.trim())) {
-    throw new Error("ဗီဒီယိုထဲတွင် စကားပြောသံ မတွေ့ပါ။");
-  }
+  if (/^NO_SPEECH$/i.test(text.trim())) throw new NoSpeechError();
   return text;
 }
 
+const queue = [];
+let running = 0;
+function enqueue(job, file, opts) {
+  queue.push({ job, file, opts });
+  setJob(job, { message: `တန်းစီစောင့်နေပါသည်... (${queue.length})` });
+  pump();
+}
+function pump() {
+  while (running < JOB_CONCURRENCY && queue.length) {
+    const { job, file, opts } = queue.shift();
+    running++;
+    processJob(job, file, opts).finally(() => {
+      running--;
+      pump();
+    });
+  }
+}
+
+/* ---------------- VAD: စကားပြောသံ အပိုင်းတွေရဲ့ အချိန်ကို အတိအကျ ရှာ ---------------- */
+function detectSpans(audioPath, duration) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(ffmpegPath, [
+      "-hide_banner", "-nostats", "-i", audioPath,
+      "-af", "silencedetect=noise=-32dB:d=0.35",
+      "-f", "null", "-"
+    ]);
+    let err = "";
+    p.stderr.on("data", (d) => { err += d; if (err.length > 400000) err = err.slice(-400000); });
+    p.on("error", reject);
+    p.on("close", () => {
+      const sil = [];
+      let cur = null;
+      for (const m of err.matchAll(/silence_(start|end):\s*(-?[\d.]+)/g)) {
+        const t = Number(m[2]);
+        if (m[1] === "start") cur = Math.max(0, t);
+        else { sil.push([cur === null ? 0 : cur, t]); cur = null; }
+      }
+      if (cur !== null) sil.push([cur, duration]);
+      const spans = [];
+      let pos = 0;
+      for (const [s, e] of sil) {
+        if (s - pos >= 0.3) spans.push({ start: pos, end: s });
+        pos = Math.max(pos, e);
+      }
+      if (duration - pos >= 0.3) spans.push({ start: pos, end: duration });
+      resolve(spans);
+    });
+  });
+}
+
+// ဆက်စပ်နေတဲ့ အပိုင်းတိုတွေကို ပေါင်း (စာကြောင်းတစ်ကြောင်းစီ ဖြစ်စေရန်)
+function mergeSpans(spans, gap = 0.6, maxLen = 14) {
+  const out = [];
+  for (const s of spans) {
+    const last = out[out.length - 1];
+    if (last && s.start - last.end < gap && s.end - last.start <= maxLen) last.end = s.end;
+    else out.push({ ...s });
+  }
+  return out.filter((s) => s.end - s.start >= 0.4);
+}
+
+// VAD နဲ့ ရှာထားတဲ့ အပိုင်းတစ်ခုချင်းစီကို Gemini က နားထောင်ပြီး ဘာသာပြန် (အချိန်ကို Gemini ဆီက မယူ)
+async function vadTranslate(audioBase64, spans, opts) {
+  const cps = CHARS_PER_SEC[opts.targetLanguage] || 11;
+  const items = spans.map((s, i) => ({
+    id: i,
+    start: Number(s.start.toFixed(1)),
+    end: Number(s.end.toFixed(1)),
+    seconds: Number((s.end - s.start).toFixed(1)),
+    maxChars: Math.max(6, Math.round((s.end - s.start) * cps))
+  }));
+  const prompt =
+    `Listen to this audio (spoken language: ${languageLabel(opts.sourceLanguage)}). ` +
+    `The JSON list below gives time ranges (seconds from the start of the audio) where sound was detected. ` +
+    `For EACH range, listen to exactly that part and translate what is SPOKEN into natural ${getTarget(opts.targetLanguage).label} for voice dubbing. ` +
+    `If a range contains no spoken words (only music, noise, singing or silence), return an empty string "" for it. ` +
+    `Each translation must be speakable within that range's "seconds" and must NOT exceed its "maxChars" characters, so use short simple words and drop filler. ` +
+    `Return ONLY a JSON array of strings with exactly ${items.length} items, in the same order, with no markdown and no explanations.\n\n` +
+    JSON.stringify(items);
+  const raw = await generateText([
+    { role: "user", parts: [{ inlineData: { mimeType: "audio/mp3", data: audioBase64 } }, { text: prompt }] }
+  ]);
+  const arr = JSON.parse(raw.replace(/```json|```/g, "").trim());
+  if (!Array.isArray(arr) || arr.length !== spans.length) throw new Error("JSON အရေအတွက် မကိုက်ပါ။");
+  return arr.map((x) => String(x || "").trim());
+}
+
 async function processJob(job, file, opts) {
-  let dir = null;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "soe-job-"));
   const t0 = Date.now();
-  const lap = (name) => console.log(`[job ${job.id.slice(0, 6)}] ${name}: ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+  const tag = job.id.slice(0, 6);
+  const lap = (name) => console.log(`[job ${tag}] ${name}: ${((Date.now() - t0) / 1000).toFixed(1)}s`);
   try {
-    dir = fs.mkdtempSync(path.join(os.tmpdir(), "soe-job-"));
     setJob(job, { status: "processing", progress: 3, message: "ဗီဒီယိုကို စစ်ဆေးနေပါသည်..." });
     const info = await probeVideo(file.path);
-    job.videoSeconds = info.duration;
     if (!info.hasVideo || !info.duration) throw new Error("ဗီဒီယိုဖိုင်ကို ဖတ်၍မရပါ။");
     if (!info.hasAudio) throw new Error("ဤဗီဒီယိုတွင် အသံ မပါပါ။");
     if (info.duration > MAX_VIDEO_SECONDS) {
       throw new Error("ဗီဒီယိုက အရှည်လွန်းပါသည်။ ၇ မိနစ်အောက် သုံးပါ။");
     }
 
-    // 1) အသံထုတ်
     setJob(job, { progress: 8, message: "ဗီဒီယိုထဲက အသံကို ခွဲထုတ်နေပါသည်..." });
     const audioPath = path.join(dir, "audio.mp3");
     await runFfmpeg(["-i", file.path, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "48k", audioPath]);
-    const audioBase64 = fs.readFileSync(audioPath).toString("base64");
-    lap("extract audio");
 
-    // 2) စကားနားထောင်ပြီး ဘာသာပြန် (ဘာသာတစ်မျိုးတည်း)
-    const rawTranslation = await speechToTranslation(audioPath, audioBase64, opts, job);
-    const translated = cleanNarration(rawTranslation);
+    let timed = null;
+    let displayText = "";
+
+    /* 1) Groq Whisper (key ရှိရင်) — အချိန်အတိအကျ */
+    if (groqKey) {
+      try {
+        timed = await whisperPath(audioPath, opts, job);
+        displayText = timed.map((t) => t.text).join("\n");
+        console.log(`[job ${tag}] WHISPER timed mode, segments: ${timed.length}`);
+      } catch (err) {
+        if (err.noSpeech) throw err;
+        console.error("Whisper path failed:", err.message);
+        timed = null;
+      }
+    }
+
+    /* 2) VAD + Gemini — စကားပြောတဲ့ နေရာတွေကိုပဲ အချိန်အတိအကျ ရှာပြီး ဘာသာပြန် */
+    let audioBase64 = null;
+    if (!timed && geminiKeys.length) {
+      audioBase64 = fs.readFileSync(audioPath).toString("base64");
+      try {
+        setJob(job, { progress: 14, message: "စကားပြောတဲ့ နေရာတွေကို ရှာနေပါသည်..." });
+        const spans = mergeSpans(await detectSpans(audioPath, info.duration));
+        const covered = spans.reduce((a, s) => a + (s.end - s.start), 0) / info.duration;
+        console.log(`[job ${tag}] VAD spans: ${spans.length}, coverage ${(covered * 100).toFixed(0)}%`);
+        if (spans.length >= 2 && spans.length <= 160 && covered < 0.92) {
+          setJob(job, { progress: 20, message: "စကားကို နားထောင်ပြီး ဘာသာပြန်နေပါသည်..." });
+          const texts = await vadTranslate(audioBase64, spans, opts);
+          const defTag = opts.voice === "female" ? "G" : "B";
+          timed = spans
+            .map((s, i) => ({ tag: defTag, voiceKey: defTag === "G" ? "female" : "male", text: texts[i], start: s.start, end: s.end, vad: true }))
+            .filter((t) => t.text);
+          if (!timed.length) throw new NoSpeechError();
+          displayText = timed.map((t) => t.text).join("\n");
+          console.log(`[job ${tag}] VAD timed mode, segments: ${timed.length}`);
+        }
+      } catch (err) {
+        if (err.noSpeech) throw err;
+        console.error("VAD path failed, falling back:", err.message);
+        timed = null;
+      }
+    }
+
+    /* 3) နောက်ဆုံးအရန် — Gemini ရဲ့ အချိန်ခန့်မှန်းချက် + ညှိခြင်း */
+    if (!timed) {
+      if (!geminiKeys.length) throw new Error("GEMINI_API_KEY မရှိပါ။");
+      if (!audioBase64) audioBase64 = fs.readFileSync(audioPath).toString("base64");
+      const script = await geminiPath(audioBase64, opts, job, info.duration);
+      displayText = String(script)
+        .split(/\r?\n/)
+        .map((l) => l.replace(/^\[(?:OM|OF|M|F|B|G|C)\]\s*\[?\s*\d+(?:\.\d+)?\s*[-–]\s*\d+(?:\.\d+)?\s*\]?\s*[|:]?\s*/i, "").replace(/^\[(?:OM|OF|M|F|B|G|C)\]\s*/i, ""))
+        .join("\n");
+      let sp = { speechStart: 0, speechEnd: info.duration, onsets: [] };
+      try { sp = await detectSpeech(audioPath, info.duration); } catch (e) { console.error("Speech detect failed:", e.message); }
+      timed = parseTimedSegments(script, info.duration, opts.voice);
+      if (timed.length) {
+        console.log(`[job ${tag}] GEMINI timed mode, segments: ${timed.length}`);
+        timed = calibrateTimed(timed, sp, info.duration);
+      } else {
+        const segments = parseSpeakerSegments(script, opts.voice);
+        if (!segments.length) throw new Error("ဘာသာပြန်စာသားမှ အသံဖန်တီးရန် စာကြောင်း မတွေ့ပါ။");
+        console.log(`[job ${tag}] AUTO-timed mode, segments: ${segments.length}`);
+        timed = autoTime(segments, sp);
+      }
+    }
+
+    // အသံတစ်မျိုးတည်း (ရွေးထားတဲ့ အသံ) — တစ်ဗီဒီယိုလုံး မမှောက်စေရန်
+    if (SINGLE_VOICE) {
+      const g = opts.voice === "female";
+      timed = timed.map((t) => ({ ...t, tag: g ? "G" : "B", voiceKey: g ? "female" : "male" }));
+    }
     lap("speech→translated");
 
-    // 3) အသံတစ်မျိုးတည်းနဲ့ အသံဖန်တီး
-    const primary = TTS_PRIORITY === "gemini" ? "gemini" : "edge";
-    const secondary = primary === "gemini" ? "edge" : "gemini";
-    const segments = buildSegments(translated, opts.voice, primary === "edge" ? EDGE_CHUNK : GEMINI_CHUNK);
-    if (!segments.length) {
-      throw new Error("ဘာသာပြန်စာသားမှ အသံဖန်တီးရန် စာကြောင်း မတွေ့ပါ။");
-    }
-    console.log(`[job ${job.id.slice(0, 6)}] TTS segments: ${segments.length}`);
-
-    // engine တစ်ခုနဲ့ segment အားလုံးကို ဖတ်ပြီး အောင်မြင်မှ ပြန်ပေး
-    const runTts = async (engine) => {
-      const parts = new Array(segments.length);
-      let nextIdx = 0, doneCount = 0, failed = null;
-      const worker = async () => {
-        while (!failed) {
-          const i = nextIdx++;
-          if (i >= segments.length) return;
-          const seg = segments[i];
-          try {
-            parts[i] = await synthChunk(engine, seg.text, seg.voiceKey, dir, `${engine}-${i}`, opts.targetLanguage);
-          } catch (e) {
-            failed = e;
-            return;
-          }
-          doneCount++;
-          setJob(job, {
-            progress: 35 + Math.round((doneCount / segments.length) * 45),
-            message: `အသံ ဖန်တီးနေပါသည်... (${doneCount}/${segments.length})`
-          });
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, segments.length) }, worker));
-      if (failed) throw failed;
-      return parts;
+    /* ---- TTS ---- */
+    const parts = new Array(timed.length);
+    let nextT = 0, doneT = 0;
+    const worker = async () => {
+      while (true) {
+        const i = nextT++;
+        if (i >= timed.length) return;
+        parts[i] = await synthSegment(timed[i], dir, i, opts.targetLanguage);
+        doneT++;
+        setJob(job, {
+          progress: 35 + Math.round((doneT / timed.length) * 45),
+          message: `အသံ ဖန်တီးနေပါသည်... (${doneT}/${timed.length})`
+        });
+      }
     };
-
-    // ပုံသေ Edge (အခမဲ့)။ TTS_ENGINE=gemini ဆိုရင် Gemini အရင်။
-    // တစ်ခုမရရင် job တစ်ခုလုံးကို တခြား engine နဲ့ အစကပြန်လုပ် (အသံပုံစံ မရောစေရန်)
-    let pcmParts;
-    try {
-      pcmParts = await runTts(primary);
-    } catch (err) {
-      console.error(`${primary} TTS failed, redoing whole job with ${secondary}:`, err.message);
-      if (secondary === "gemini" && !ai) throw err;
-      setJob(job, { progress: 35, message: "အသံ engine ပြောင်းပြီး ပြန်ဖန်တီးနေပါသည်..." });
-      pcmParts = await runTts(secondary);
-    }
+    await Promise.all(Array.from({ length: Math.min(TTS_CONCURRENCY, timed.length) }, worker));
     lap("TTS");
 
-    const ttsRate = pcmParts[0].rate;
-    const pcm = Buffer.concat(pcmParts.map((x) => x.pcm));
+    const ttsRate = parts[0].rate;
+    const pcm = await buildTimeline(parts, timed, info.duration, ttsRate, dir);
     const pcmPath = path.join(dir, "tts.pcm");
     const ttsWav = path.join(dir, "tts.wav");
     fs.writeFileSync(pcmPath, pcm);
     await runFfmpeg(["-f", "s16le", "-ar", String(ttsRate), "-ac", "1", "-i", pcmPath, ttsWav]);
 
-    // 4) မူရင်းအသံကို မထည့်ဘဲ ဘာသာပြန်အသံသက်သက်ကို ဗီဒီယိုနဲ့ ပေါင်း
-    setJob(job, { progress: 85, message: "အသံအသစ်ကို ဗီဒီယိုနဲ့ ညှိပြီး ပေါင်းနေပါသည်..." });
-    const ttsDuration = pcm.length / (ttsRate * 2);
-    let tempo = ttsDuration / info.duration;
-    let note = "";
-    let tempoFilter = "anull";
-    if (tempo > 1.02) {
-      if (tempo > MAX_TEMPO) {
-        note = " (အသံက ဗီဒီယိုထက် ရှည်လွန်းလို့ နောက်ဆုံးပိုင်း အနည်းငယ် ဖြတ်ခံရပါသည်)";
-        tempo = MAX_TEMPO;
-      } else {
-        note = " (အသံကို ဗီဒီယိုအရှည်နဲ့ ကိုက်အောင် ညင်သာစွာ ညှိပေးထားသည်)";
-      }
-      tempoFilter = `atempo=${tempo.toFixed(3)}`;
-    }
-
+    /* ---- mux: မူရင်းဗီဒီယိုပုံ + အသံအသစ် (မူရင်းအသံ လုံးဝမပါ) ---- */
+    setJob(job, { progress: 85, message: "အသံအသစ်ကို ဗီဒီယိုနဲ့ ပေါင်းနေပါသည်..." });
     const fadeOutStart = Math.max(0, info.duration - 0.15);
-    const filter = `[1:a]${tempoFilter},afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=0.15,apad[a]`;
-
+    const audioFilter = `[1:a]afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutStart.toFixed(2)}:d=0.15,apad[a]`;
     const outPath = path.join(dir, "output.mp4");
-    const baseArgs = [
-      "-i", file.path,
-      "-i", ttsWav,
-      "-filter_complex", filter,
-      "-map", "0:v:0",   // ဗီဒီယိုပုံသာ ယူ (မူရင်းအသံ မပါ)
-      "-map", "[a]"      // ဘာသာပြန်အသံသာ ထည့်
-    ];
-    const tailArgs = [
-      "-c:a", "aac", "-b:a", "128k",
-      "-t", String(info.duration),
-      "-movflags", "+faststart",
-      outPath
-    ];
-
+    const baseArgs = ["-i", file.path, "-i", ttsWav, "-filter_complex", audioFilter, "-map", "0:v:0", "-map", "[a]", "-map_metadata", "-1"];
+    const tailArgs = ["-c:a", "aac", "-b:a", "128k", "-t", String(info.duration), "-movflags", "+faststart", outPath];
     try {
       await runFfmpeg([...baseArgs, "-c:v", "copy", ...tailArgs]);
     } catch (copyErr) {
       console.error("Video copy failed, re-encoding:", copyErr.message);
       setJob(job, { progress: 90, message: "ဗီဒီယိုကို ပြန်လည်ပြင်ဆင်နေပါသည်... (အချိန်ကြာနိုင်သည်)" });
-      await runFfmpeg([
-        ...baseArgs,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p",
-        ...tailArgs
-      ]);
+      await runFfmpeg([...baseArgs, "-c:v", "libx264", "-preset", "ultrafast", "-crf", "28", "-pix_fmt", "yuv420p", ...tailArgs]);
     }
 
     lap("mux done");
-    setJob(job, {
-      status: "done",
-      progress: 100,
-      message: "ပြီးစီးပါပြီ။" + note,
-      outPath,
-      outDir: dir,
-      translatedText: translated
-    });
+    setJob(job, { status: "done", progress: 100, message: "ပြီးစီးပါပြီ။", outPath, outDir: dir, translatedText: displayText });
   } catch (err) {
     console.error("Job failed:", err);
+    refundQuota(job);
     setJob(job, { status: "error", progress: 0, error: err.message || "Video ဘာသာပြန်မအောင်မြင်ပါ။" });
     safeRm(dir);
   } finally {
-    try { recordUsage(job); } catch (e) { console.error("recordUsage failed:", e.message); }
     safeRm(file.path);
   }
 }
 
-
-/* ---------------- အသုံးပြုမှု စာရင်း (Admin) ---------------- */
-// USAGE_FILE ကို Render Disk (ဥပမာ /var/data/usage.json) ပေါ်ထားမှ restart/deploy လုပ်လည်း မပျောက်ပါ။
-// Free tier မှာ disk မရှိလို့ မသတ်မှတ်ရင် restart/deploy တိုင်း ပျောက်ပါမယ်။
-const USAGE_FILE = process.env.USAGE_FILE || path.join(os.tmpdir(), "soe-usage.json");
-let usage = [];
-try { usage = JSON.parse(fs.readFileSync(USAGE_FILE, "utf8")); } catch (e) { usage = []; }
-let usageTimer = null;
-function saveUsage() {
-  clearTimeout(usageTimer);
-  usageTimer = setTimeout(() => fs.writeFile(USAGE_FILE, JSON.stringify(usage), () => {}), 500);
-}
-// မြန်မာစံတော်ချိန် (UTC+6:30) နဲ့ ရက်ခွဲ
-const mmDay = (t) => new Date(t + 6.5 * 3600 * 1000).toISOString().slice(0, 10);
-
-function getClientId(req) {
-  const id = String(req.body?.clientId || req.get("x-client-id") || "").replace(/[^\w-]/g, "").slice(0, 64);
-  if (id) return id;
-  return "ip-" + crypto.createHash("sha1").update(String(req.ip || "")).digest("hex").slice(0, 10);
-}
-
-function recordUsage(job) {
-  usage.push({
-    t: Date.now(),
-    client: job.clientId,
-    status: job.status === "done" ? "done" : "error",
-    seconds: Math.round(job.videoSeconds || 0),
-    source: job.source,
-    target: job.target,
-    voice: job.voice,
-    error: job.status === "done" ? undefined : String(job.error || "").slice(0, 120)
-  });
-  if (usage.length > 20000) usage = usage.slice(-20000);
-  saveUsage();
-}
-
-function buildStats() {
-  const days = {};
-  const users = {};
-  for (const u of usage) {
-    const d = mmDay(u.t);
-    const day = (days[d] ||= { date: d, jobs: 0, ok: 0, failed: 0, seconds: 0, clients: new Set() });
-    day.jobs++;
-    day.clients.add(u.client);
-    if (u.status === "done") { day.ok++; day.seconds += u.seconds; } else day.failed++;
-
-    const us = (users[u.client] ||= { client: u.client, jobs: 0, ok: 0, seconds: 0, last: 0, today: 0, targets: {} });
-    us.jobs++;
-    if (u.status === "done") { us.ok++; us.seconds += u.seconds; }
-    us.last = Math.max(us.last, u.t);
-    if (d === mmDay(Date.now())) us.today++;
-    us.targets[u.target] = (us.targets[u.target] || 0) + 1;
-  }
-  const dayList = Object.values(days)
-    .map((d) => ({ date: d.date, users: d.clients.size, jobs: d.jobs, ok: d.ok, failed: d.failed, minutes: +(d.seconds / 60).toFixed(1) }))
-    .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30);
-  const userList = Object.values(users)
-    .map((u) => ({ ...u, minutes: +(u.seconds / 60).toFixed(1), seconds: undefined }))
-    .sort((a, b) => b.last - a.last).slice(0, 200);
-  const today = dayList.find((d) => d.date === mmDay(Date.now())) || { users: 0, jobs: 0, minutes: 0 };
-  return {
-    totalUsers: Object.keys(users).length,
-    totalJobs: usage.length,
-    totalMinutes: +(usage.reduce((a, u) => a + (u.status === "done" ? u.seconds : 0), 0) / 60).toFixed(1),
-    today,
-    days: dayList,
-    users: userList,
-    recent: usage.slice(-50).reverse().map((u) => ({
-      time: new Date(u.t + 6.5 * 3600 * 1000).toISOString().replace("T", " ").slice(0, 19),
-      client: u.client, status: u.status, minutes: +(u.seconds / 60).toFixed(1),
-      source: u.source, target: u.target, error: u.error
-    }))
-  };
-}
-
-// စမ်းမှားတာ ၅ ခါရင် အဲဒီ IP ကို ၁၅ မိနစ် ပိတ်
-const ADMIN_MAX_FAILS = 5;
-const ADMIN_BLOCK_MS = 15 * 60 * 1000;
-const adminFails = new Map(); // ip -> { count, until }
-
-function safeEqual(a, b) {
-  const x = crypto.createHash("sha256").update(String(a)).digest();
-  const y = crypto.createHash("sha256").update(String(b)).digest();
-  return crypto.timingSafeEqual(x, y);
-}
-
-function adminOnly(req, res, next) {
-  const key = process.env.ADMIN_KEY;
-  if (!key) return res.status(403).send("ADMIN_KEY ကို Render env ထဲ မသတ်မှတ်ရသေးပါ။");
-
-  const ip = String(req.ip || "unknown");
-  const rec = adminFails.get(ip) || { count: 0, until: 0 };
-  if (rec.until > Date.now()) {
-    return res.status(429).send("စမ်းမှားများလွန်းလို့ ခဏပိတ်ထားပါသည်။ ၁၅ မိနစ်နေမှ ပြန်စမ်းပါ။");
-  }
-  if (!safeEqual(req.query.key || "", key)) {
-    rec.count++;
-    if (rec.count >= ADMIN_MAX_FAILS) { rec.until = Date.now() + ADMIN_BLOCK_MS; rec.count = 0; }
-    adminFails.set(ip, rec);
-    return res.status(401).send("Unauthorized");
-  }
-  adminFails.delete(ip);
-  next();
-}
-
-// မှတ်ဉာဏ်မပြည့်စေရန် ဟောင်းတာ ဖယ်
-setInterval(() => {
-  const now = Date.now();
-  for (const [ip, r] of adminFails) if (r.until < now && r.count === 0) adminFails.delete(ip);
-}, 30 * 60 * 1000);
-
-app.get("/admin/stats", adminOnly, (req, res) => res.json(buildStats()));
-
-app.get("/admin", adminOnly, (req, res) => {
-  res.type("html").send(`<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>SOE Admin</title>
-<style>
-body{font-family:system-ui,sans-serif;background:#0b1220;color:#e5e7eb;margin:0;padding:14px}
-h2{margin:18px 0 8px;font-size:16px;color:#38bdf8}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.card{background:#1e293b;border-radius:12px;padding:12px}.card b{display:block;font-size:22px;color:#4ade80}
-.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:12px}
-th,td{padding:6px 8px;border-bottom:1px solid #334155;text-align:left;white-space:nowrap}th{color:#94a3b8}
-.err{color:#f87171}
-</style></head><body>
-<h1 style="font-size:18px">SOE AI TRANSLATOR — Admin</h1><div id="app">Loading...</div>
-<script>
-const key=new URLSearchParams(location.search).get("key");
-fetch("/admin/stats?key="+encodeURIComponent(key)).then(r=>r.json()).then(s=>{
-const t=(h,rows)=>'<div class="wrap"><table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table></div>';
-const ago=ms=>new Date(ms+6.5*3600*1000).toISOString().replace('T',' ').slice(0,16);
-document.getElementById('app').innerHTML=
-'<div class="cards"><div class="card">လူစုစုပေါင်း<b>'+s.totalUsers+'</b></div>'+
-'<div class="card">ယနေ့ လူ<b>'+s.today.users+'</b></div>'+
-'<div class="card">စုစုပေါင်း ဗီဒီယိုမိနစ်<b>'+s.totalMinutes+'</b></div>'+
-'<div class="card">ယနေ့ ဗီဒီယိုမိနစ်<b>'+s.today.minutes+'</b></div></div>'+
-'<h2>ရက်အလိုက်</h2>'+t(['ရက်စွဲ','လူ','job','အောင်','ကျ','မိနစ်'],s.days.map(d=>[d.date,d.users,d.jobs,d.ok,d.failed,d.minutes]))+
-'<h2>လူတစ်ယောက်ချင်း</h2>'+t(['ID','စုစုပေါင်း','ယနေ့','မိနစ်','နောက်ဆုံး'],s.users.map(u=>[u.client,u.jobs,u.today,u.minutes,ago(u.last)]))+
-'<h2>နောက်ဆုံး ၅၀</h2>'+t(['အချိန်','ID','အခြေအနေ','မိနစ်','ဘာသာ','Error'],s.recent.map(r=>[r.time,r.client,r.status,r.minutes,(r.source||'')+'→'+(r.target||''),'<span class="err">'+(r.error||'')+'</span>']));
-}).catch(e=>document.getElementById('app').textContent='Error: '+e);
-</script></body></html>`);
-});
-
-// multer error (ဖိုင်ကြီးလွန်း စသည်) ကို JSON နဲ့ ပြန်ပေး
-function handleUpload(req, res, next) {
-  upload.single("video")(req, res, (err) => {
-    if (err) {
-      const msg = err.code === "LIMIT_FILE_SIZE"
-        ? "ဖိုင်က ၃၀၀MB ထက် ကြီးနေပါသည်။"
-        : "Upload မအောင်မြင်ပါ။";
-      return res.status(400).json({ error: msg });
-    }
-    next();
-  });
-}
-
-app.post("/api/translate", handleUpload, (req, res) => {
-  if (!req.file) {
-    return res.status(400).json({ error: "Video ဖိုင် မပါပါ။" });
-  }
-  if (!ai && !groqKey) {
+app.post("/api/translate", rateLimit, upload.single("video"), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Video ဖိုင် မပါပါ။" });
+  if (!geminiKeys.length && !groqKey) {
     safeRm(req.file.path);
     return res.status(500).json({ error: "Render Environment ထဲတွင် GROQ_API_KEY သို့မဟုတ် GEMINI_API_KEY မရှိသေးပါ။" });
   }
 
-  // တပြိုင်နက် job များလွန်းရင် server မပျက်စေရန် ငြင်းပယ်
-  const activeJobs = [...jobs.values()].filter((j) => j.status === "queued" || j.status === "processing").length;
-  if (activeJobs >= MAX_ACTIVE_JOBS) {
-    safeRm(req.file.path);
-    return res.status(429).json({ error: "အလုပ်များနေပါသည်။ ခဏနေပြီး ပြန်စမ်းပါ။" });
+  let devId = null;
+  let quota = null;
+  if (QUOTA_ENABLED) {
+    devId = deviceId(req);
+    if (!devId) {
+      safeRm(req.file.path);
+      return res.status(400).json({ error: "x-device-id မပါပါ။" });
+    }
+    quota = getUsage(devId);
+    if (remainingOf(quota) <= 0) {
+      safeRm(req.file.path);
+      return res.status(402).json({ error: "ယနေ့ အကြိမ်ရေ ကုန်သွားပါပြီ။ ကြော်ငြာကြည့်ပြီး ထပ်ရယူပါ။", needAd: true, remaining: 0 });
+    }
+    quota.used++;
   }
 
   const jobId = crypto.randomUUID();
   const job = {
-    id: jobId,
-    status: "queued",
-    progress: 1,
-    message: "အလုပ်စတင်ရန် စီစဉ်နေပါသည်...",
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
-    clientId: getClientId(req)
+    id: jobId, deviceId: devId, quotaDay: quota ? quota.day : null,
+    status: "queued", progress: 1, message: "အလုပ်စတင်ရန် စီစဉ်နေပါသည်...",
+    createdAt: Date.now(), updatedAt: Date.now()
   };
   jobs.set(jobId, job);
 
   const opts = {
     sourceLanguage: req.body?.sourceLanguage || "auto",
     targetLanguage: TARGETS[req.body?.targetLanguage] ? req.body.targetLanguage : "my",
-    voice: normalizeVoice(req.body?.voice)
+    voice: req.body?.voice || "male"
   };
-
-  job.source = opts.sourceLanguage;
-  job.target = opts.targetLanguage;
-  job.voice = opts.voice;
-
-  processJob(job, req.file, opts);
-
+  enqueue(job, req.file, opts);
   return res.json({ jobId });
 });
 
 app.get("/api/job/:id", (req, res) => {
   const job = jobs.get(req.params.id);
-  if (!job) {
-    return res.status(404).json({ error: "အလုပ်ကို မတွေ့ပါ။ (Server ပြန်စသွားနိုင်သည်၊ ပြန်စမ်းပါ)" });
-  }
+  if (!job) return res.status(404).json({ error: "အလုပ်ကို မတွေ့ပါ။ (Server ပြန်စသွားနိုင်သည်၊ ပြန်စမ်းပါ)" });
   res.json({
-    status: job.status,
-    progress: job.progress,
-    message: job.message,
-    error: job.error,
+    status: job.status, progress: job.progress, message: job.message, error: job.error,
     translatedText: job.status === "done" ? job.translatedText : undefined
   });
 });
@@ -845,19 +1111,22 @@ app.get("/api/download/:id", (req, res) => {
   if (!job || job.status !== "done" || !job.outPath || !fs.existsSync(job.outPath)) {
     return res.status(404).json({ error: "ဖိုင်ကို မတွေ့ပါ။" });
   }
-  if (req.query.inline) {
-    return res.type("video/mp4").sendFile(job.outPath);
-  }
+  if (req.query.inline) return res.type("video/mp4").sendFile(job.outPath);
+  res.setHeader("Content-Type", "video/mp4");
+  res.setHeader("Content-Disposition", 'attachment; filename="soe-translated.mp4"');
   return res.download(job.outPath, "soe-translated.mp4");
 });
 
 setInterval(() => {
   const now = Date.now();
   for (const [id, job] of jobs) {
-    if (now - job.updatedAt > 30 * 60 * 1000) {
+    if (now - job.updatedAt > 30 * 60 * 1000 && job.status !== "processing") {
       safeRm(job.outDir);
       jobs.delete(id);
     }
+  }
+  for (const [ip, list] of hits) {
+    if (!list.some((t) => now - t < 3600 * 1000)) hits.delete(ip);
   }
 }, 5 * 60 * 1000);
 
