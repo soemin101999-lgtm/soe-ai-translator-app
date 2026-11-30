@@ -1,323 +1,220 @@
 <!DOCTYPE html>
 <html lang="my">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SOE AI TRANSLATOR</title>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>SOE AI TRANSLATOR</title>
+<link rel="manifest" href="manifest.json" />
+<meta name="theme-color" content="#07060f" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
 
-  <!-- PWA -->
-  <link rel="manifest" href="manifest.json" />
-  <meta name="theme-color" content="#0ea5e9" />
-  <link rel="apple-touch-icon" href="icons/icon-192.png" />
-
-  <!-- Monetag verification meta tag ရှိရင် ဒီနေရာမှာ ထည့်ပါ -->
-
-  <style>
-    :root {
-      --bg: #0f172a; --card: #1e293b; --card-2: #0b1220; --text: #f8fafc;
-      --muted: #94a3b8; --accent: #38bdf8; --accent-2: #22c55e;
-      --danger: #ef4444; --border: #334155;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-      background: linear-gradient(180deg, #090d16 0%, var(--bg) 100%);
-      color: var(--text); min-height: 100vh; padding: 20px 14px 48px;
-    }
-    .container { max-width: 760px; margin: 0 auto; }
-    header { text-align: center; margin-bottom: 18px; }
-    header h1 { margin: 0 0 6px; font-size: 1.65rem; color: var(--accent); }
-    header p { margin: 0; color: var(--muted); font-size: 0.92rem; }
-
-    .quota-bar {
-      display: flex; justify-content: space-between; align-items: center;
-      gap: 10px; flex-wrap: wrap; background: var(--card);
-      border: 1px solid var(--border); border-radius: 12px;
-      padding: 10px 14px; margin-bottom: 14px; font-size: 0.9rem;
-    }
-    .quota-badge { font-weight: 700; color: var(--accent-2); }
-    .install-btn {
-      display: none; width: 100%; padding: 12px; margin-bottom: 14px;
-      border: 0; border-radius: 10px; background: var(--accent-2);
-      color: #052e16; font-weight: 700; font-size: 0.95rem; cursor: pointer;
-    }
-
-    .reward-btn {
-      display: block; width: 100%; padding: 12px; margin-bottom: 14px;
-      border: 0; border-radius: 10px; background: #f59e0b;
-      color: #1c1003; font-weight: 700; font-size: 0.95rem; cursor: pointer;
-    }
-
-    .tabs {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 8px;
-      background: var(--card-2); padding: 6px; border-radius: 12px;
-      border: 1px solid var(--border); margin-bottom: 16px;
-    }
-    .tab-btn {
-      padding: 10px 12px; border: none; border-radius: 8px;
-      background: transparent; color: var(--muted); font-weight: 600;
-      cursor: pointer; font-size: 0.95rem;
-    }
-    .tab-btn.active { background: var(--accent); color: #06131f; }
-    .card {
-      background: var(--card); border: 1px solid var(--border);
-      border-radius: 16px; padding: 18px;
-      box-shadow: 0 12px 30px rgba(0,0,0,0.28);
-    }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
-    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-    @media (max-width: 600px) { .grid-3, .grid-2 { grid-template-columns: 1fr; } }
-
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
-    select, input[type="file"], textarea {
-      width: 100%; background: var(--card-2); color: var(--text);
-      border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px 12px; font-size: 0.95rem;
-    }
-    textarea { min-height: 120px; resize: vertical; }
-    .file-box { margin-bottom: 14px; }
-    .file-info { font-size: 0.8rem; color: var(--muted); margin-top: 6px; }
-    .primary-btn {
-      width: 100%; padding: 12px 16px; border: none; border-radius: 10px;
-      background: var(--accent); color: #06131f; font-weight: 700;
-      font-size: 1rem; cursor: pointer;
-    }
-    .primary-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-
-    .progress-wrap { margin-top: 16px; display: none; }
-    .progress-bar-bg {
-      width: 100%; height: 10px; background: var(--card-2);
-      border-radius: 999px; overflow: hidden; margin-top: 8px;
-    }
-    .progress-bar-fill {
-      height: 100%; width: 0%;
-      background: linear-gradient(90deg, var(--accent), var(--accent-2));
-      transition: width 0.3s ease;
-    }
-    .status-text { font-size: 0.9rem; margin-top: 6px; }
-    .cold-hint { font-size: 0.82rem; color: #fbbf24; margin-top: 6px; display: none; }
-
-    .ad-box {
-      margin-top: 14px; padding: 10px; border-radius: 12px;
-      background: var(--card-2); border: 1px dashed var(--border);
-      text-align: center; min-height: 275px; display: flex;
-      flex-direction: column; align-items: center; justify-content: center;
-    }
-    .ad-label {
-      font-size: 0.72rem; color: var(--muted); margin-bottom: 6px;
-      text-transform: uppercase; letter-spacing: 0.6px;
-    }
-    .ad-frame { width: 300px; height: 250px; border: 0; overflow: hidden; background: transparent; }
-
-    .ad-strip { margin: 0 auto 14px; text-align: center; }
-    .ad-frame-320 { width: 320px; max-width: 100%; height: 50px; border: 0; overflow: hidden; background: transparent; }
-
-    .error-box {
-      margin-top: 12px; padding: 10px 12px; border-radius: 10px;
-      background: rgba(239,68,68,0.14); border: 1px solid rgba(239,68,68,0.45);
-      color: #fecaca; font-size: 0.9rem; display: none;
-    }
-    .result-box { margin-top: 16px; display: none; }
-    video { width: 100%; border-radius: 12px; background: #000; max-height: 440px; }
-    .actions { display: flex; gap: 10px; margin-top: 10px; flex-wrap: wrap; }
-    .download-btn {
-      display: inline-block; text-decoration: none; padding: 10px 16px;
-      border-radius: 10px; background: var(--accent-2); color: #052e16;
-      font-weight: 700; font-size: 0.92rem;
-    }
-    .script-box {
-      margin-top: 12px; background: var(--card-2); border: 1px solid var(--border);
-      border-radius: 10px; padding: 12px; white-space: pre-wrap;
-      font-size: 0.9rem; line-height: 1.55;
-    }
-    .copy-btn {
-      margin-top: 8px; padding: 8px 14px; border: 0; border-radius: 8px;
-      background: var(--border); color: var(--text); cursor: pointer; font-size: 0.85rem;
-    }
-    .note { color: var(--muted); font-size: 0.8rem; text-align: center; margin-top: 18px; line-height: 1.6; }
-    .hidden { display: none; }
-
-    /* Reward modal */
-    .modal-bg {
-      display: none; position: fixed; inset: 0; z-index: 50;
-      background: rgba(0,0,0,0.75); align-items: center; justify-content: center; padding: 16px;
-    }
-    .modal-bg.show { display: flex; }
-    .modal {
-      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
-      padding: 16px; width: 100%; max-width: 360px; text-align: center;
-    }
-    .modal h3 { margin: 0 0 6px; font-size: 1.05rem; }
-    .modal p { margin: 0 0 10px; color: var(--muted); font-size: 0.85rem; }
-    .modal .ad-frame { margin: 0 auto; display: block; max-width: 100%; }
-    .modal-actions { display: flex; gap: 8px; margin-top: 12px; }
-    .modal-actions button {
-      flex: 1; padding: 11px; border: 0; border-radius: 10px; font-weight: 700;
-      font-size: 0.92rem; cursor: pointer;
-    }
-    #claimBtn { background: var(--accent-2); color: #052e16; }
-    #claimBtn:disabled { opacity: 0.5; cursor: not-allowed; }
-    #closeModalBtn { background: var(--border); color: var(--text); }
-  </style>
+<!-- Monetag verification meta tag ရှိရင် ဒီနေရာမှာ ထည့်ပါ -->
+<style>
+:root{--bg:#07060f;--g:rgba(255,255,255,.06);--gl:rgba(255,255,255,.12);--tx:#f6f4ff;--mu:#a29fc2;--p1:#ff3d81;--p2:#ff8a3d;--p3:#7c4dff;--c:#00e5ff;--ok:#2cf5a8;--bad:#ff6b81;--warn:#ffd166;--danger:#ff6b81;--muted:#a29fc2;--accent:#00e5ff;--accent-2:#2cf5a8}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{scroll-behavior:smooth}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tx);background:var(--bg);min-height:100vh;padding:0 14px calc(32px + env(safe-area-inset-bottom));overflow-x:hidden}
+body::before,body::after{content:"";position:fixed;z-index:-1;width:380px;height:380px;border-radius:50%;opacity:.5;animation:fl 14s ease-in-out infinite alternate}
+body::before{background:radial-gradient(circle,var(--p3),transparent 65%);top:-120px;left:-120px}
+body::after{background:radial-gradient(circle,var(--p1),transparent 65%);bottom:-140px;right:-120px;animation-delay:-6s;opacity:.4}
+@keyframes fl{to{transform:translate(70px,60px) scale(1.15)}}
+.wrap{max-width:560px;margin:0 auto}
+.brand{position:relative;margin:calc(12px + env(safe-area-inset-top)) 0 12px;border-radius:22px;background:linear-gradient(180deg,#fff 40%,#e9edf7);box-shadow:0 0 0 1px rgba(255,255,255,.4),0 16px 40px rgba(124,77,255,.35);padding:8px 10px 4px;overflow:hidden}
+.brand h1{margin:0;line-height:0;user-select:none;-webkit-user-select:none}
+.brand svg{display:block;width:100%;max-width:340px;height:auto;margin:0 auto}
+.pill{position:absolute;right:10px;top:10px;background:#0b0a18;color:#fff;border-radius:999px;padding:5px 11px;font-size:.72rem;display:flex;gap:5px;align-items:center}
+.pill b{color:var(--ok)}
+.strip{text-align:center;margin-bottom:10px}
+.hero{text-align:center;margin:14px 0 16px}
+.tag{display:inline-block;font-size:.72rem;padding:5px 12px;border-radius:99px;background:var(--g);border:1px solid var(--gl);color:var(--c);margin-bottom:10px}
+.hero h2{margin:0 0 8px;font-size:1.55rem;line-height:1.45;font-weight:800}
+.hero h2 b{background:linear-gradient(90deg,var(--p1),var(--p2),var(--c));-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero p{margin:0;color:var(--mu);font-size:.85rem;line-height:1.7}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;margin-bottom:14px;border-radius:16px;background:var(--g);border:1px solid var(--gl);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.tab-btn{border:0;background:transparent;color:var(--mu);padding:11px 6px;border-radius:12px;font-weight:700;font-size:.85rem;cursor:pointer;font-family:inherit;transition:.25s}
+.tab-btn.active{color:#fff;background:linear-gradient(135deg,var(--p3),var(--p1));box-shadow:0 8px 20px rgba(255,61,129,.35)}
+.card{background:rgba(24,20,48,.78);border:1px solid var(--gl);border-radius:22px;padding:16px;margin-bottom:12px}
+.step{display:flex;align-items:center;gap:8px;font-size:.8rem;color:var(--mu);margin:0 0 12px;font-weight:700;letter-spacing:.3px}
+.step em{font-style:normal;font-size:1.05rem}
+.drop{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:30px 12px;border-radius:18px;cursor:pointer;background:linear-gradient(rgba(14,12,30,.9),rgba(14,12,30,.9)) padding-box,linear-gradient(135deg,var(--p1),var(--p3),var(--c)) border-box;border:2px dashed transparent}
+.drop .ic{width:62px;height:62px;border-radius:50%;display:grid;place-items:center;font-size:1.8rem;background:linear-gradient(135deg,var(--p3),var(--p1));box-shadow:0 0 0 0 rgba(255,61,129,.5);animation:pu 2.2s infinite}
+@keyframes pu{70%{box-shadow:0 0 0 16px rgba(255,61,129,0)}100%{box-shadow:0 0 0 0 rgba(255,61,129,0)}}
+.drop strong{font-size:.95rem}.drop span{color:var(--mu);font-size:.76rem}
+.drop input{display:none}
+.file-info{margin-top:10px;font-size:.8rem;color:var(--mu);word-break:break-all;text-align:center}
+.langs{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:end}
+.langs .ar{padding-bottom:13px;color:var(--p2);font-size:1.1rem}
+label.l{display:block;font-size:.72rem;color:var(--mu);margin-bottom:5px}
+select,textarea{width:100%;background:rgba(0,0,0,.35);color:var(--tx);border:1px solid var(--gl);border-radius:14px;padding:12px 10px;font-size:.9rem;font-family:inherit}
+select:focus,textarea:focus{outline:0;border-color:var(--c)}
+textarea{min-height:140px;resize:vertical;line-height:1.7}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.seg button{display:flex;flex-direction:column;align-items:center;gap:2px;border:1px solid var(--gl);background:rgba(0,0,0,.3);color:var(--mu);border-radius:18px;padding:14px 8px;cursor:pointer;font-family:inherit;transition:.25s}
+.seg i{font-style:normal;font-size:1.9rem}.seg b{font-size:.85rem}.seg small{font-size:.68rem;opacity:.7}
+.seg button.on{color:#fff;border-color:transparent;background:linear-gradient(135deg,var(--p3),var(--p1));box-shadow:0 10px 24px rgba(255,61,129,.35);transform:translateY(-2px)}
+.go{width:100%;border:0;border-radius:18px;padding:16px;font-size:1.02rem;font-weight:800;color:#fff;cursor:pointer;font-family:inherit;background:linear-gradient(90deg,var(--p1),var(--p2),var(--p1));background-size:200% 100%;animation:sh 4s linear infinite;box-shadow:0 12px 30px rgba(255,61,129,.4)}
+@keyframes sh{to{background-position:-200% 0}}
+.go:disabled{opacity:.5;animation:none;cursor:not-allowed}
+.reward{width:100%;border:1px solid rgba(255,209,102,.4);background:rgba(255,209,102,.08);color:var(--warn);border-radius:16px;padding:12px;font-weight:700;font-size:.84rem;cursor:pointer;margin-bottom:14px;font-family:inherit}
+.install{display:none;width:100%;border-radius:16px;padding:12px;margin-bottom:10px;background:var(--g);color:var(--tx);border:1px solid var(--gl);font-weight:700;cursor:pointer;font-family:inherit}
+.prog{display:none;text-align:center}
+.pct{font-size:2.6rem;font-weight:900;background:linear-gradient(90deg,var(--p1),var(--p2),var(--c));-webkit-background-clip:text;background-clip:text;color:transparent}
+.bar{height:12px;background:rgba(0,0,0,.4);border-radius:99px;overflow:hidden;margin:8px 0;border:1px solid var(--gl)}
+.bar div{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--p3),var(--p1),var(--p2));box-shadow:0 0 14px rgba(255,61,129,.7);transition:width .3s}
+.stx{font-size:.85rem;color:var(--mu)}
+.cold{display:none;margin-top:6px;font-size:.78rem;color:var(--warn)}
+.err{display:none;margin:12px 0;padding:12px;border-radius:14px;background:rgba(255,107,129,.12);border:1px solid rgba(255,107,129,.45);color:#ffd0d8;font-size:.85rem;line-height:1.7}
+.res{display:none}
+video{width:100%;border-radius:16px;background:#000;max-height:420px}
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.acts a,.acts button{border:0;border-radius:14px;padding:13px 8px;text-align:center;text-decoration:none;font-weight:800;font-size:.85rem;cursor:pointer;font-family:inherit}
+.dl{background:linear-gradient(90deg,var(--ok),var(--c));color:#04261c}
+.cp{background:var(--g);color:var(--tx);border:1px solid var(--gl)!important}
+.script{margin-top:12px;background:rgba(0,0,0,.35);border:1px solid var(--gl);border-radius:14px;padding:12px;white-space:pre-wrap;font-size:.88rem;line-height:1.75}
+.ad{margin-top:12px;text-align:center}
+.ad small{display:block;color:var(--mu);font-size:.64rem;text-transform:uppercase;letter-spacing:.8px;margin-bottom:4px}
+.ad-frame{width:300px;max-width:100%;height:250px;border:0;overflow:hidden;background:transparent}
+.ad-frame-320{width:320px;max-width:100%;height:50px;border:0;overflow:hidden;background:transparent}
+.hidden{display:none!important}
+.note{color:var(--mu);font-size:.72rem;text-align:center;line-height:1.7;margin-top:10px}
+.mbg{display:none;position:fixed;inset:0;z-index:50;background:rgba(3,2,10,.88);align-items:center;justify-content:center;padding:16px}
+.mbg.show{display:flex}
+.modal{background:#14112a;border:1px solid var(--gl);border-radius:22px;padding:18px;width:100%;max-width:360px;text-align:center}
+.modal h3{margin:0 0 6px;font-size:1rem}.modal p{margin:0 0 10px;color:var(--mu);font-size:.82rem}
+.mact{display:flex;gap:8px;margin-top:12px}
+.mact button{flex:1;padding:12px;border:0;border-radius:14px;font-weight:800;cursor:pointer;font-family:inherit}
+#claimBtn{background:linear-gradient(90deg,var(--ok),var(--c));color:#04261c}#claimBtn:disabled{opacity:.4}
+#closeModalBtn{background:var(--g);color:var(--tx);border:1px solid var(--gl)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
 </head>
 <body>
-  <div class="container">
-    <header>
-      <h1>SOE AI TRANSLATOR</h1>
-      <p>ယောက်ျားသံ / မိန်းကလေးသံ ခွဲခြားပြီး အခမဲ့ ဗီဒီယို ဘာသာပြန်စနစ်</p>
-    </header>
+<div class="wrap">
+  <div class="brand logo">
+    <h1 aria-label="SOE AI TRANSLATOR"><svg viewBox="0 0 340 128" xmlns="http://www.w3.org/2000/svg" role="img">
+      <defs>
+        <linearGradient id="gk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4b4b4f"/><stop offset=".55" stop-color="#16161a"/><stop offset="1" stop-color="#000"/></linearGradient>
+        <linearGradient id="gr" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#ff5a4d"/><stop offset=".5" stop-color="#e5131d"/><stop offset="1" stop-color="#b30010"/></linearGradient>
+        <clipPath id="cl"><path d="M0 84C90 52 230 50 340 90L340 128L0 128Z"/></clipPath>
+      </defs>
+      <g transform="translate(16,0) skewX(-9)">
+        <text x="52" y="84" font-family="Impact,'Arial Black',Arial,sans-serif" font-weight="900" font-size="86" textLength="214" lengthAdjust="spacingAndGlyphs" fill="url(#gk)">SOE</text>
+        <text x="52" y="84" font-family="Impact,'Arial Black',Arial,sans-serif" font-weight="900" font-size="86" textLength="214" lengthAdjust="spacingAndGlyphs" fill="url(#gr)" clip-path="url(#cl)">SOE</text>
+      </g>
+      <path d="M8 88C96 56 244 50 332 96C246 70 96 72 8 88Z" fill="url(#gr)"/>
+      <path d="M40 92C120 74 230 74 300 92C230 82 120 82 40 92Z" fill="#e5131d" opacity=".55"/>
+      <text x="170" y="120" text-anchor="middle" font-family="system-ui,Arial,sans-serif" font-size="11" letter-spacing="7" fill="#2a2a30">AI TRANSLATOR</text>
+    </svg></h1>
+    <div class="pill">ကျန် <b id="quotaCount">3 ကြိမ်</b></div>
+  </div>
 
-    <div class="ad-strip">
-      <span class="ad-label">Sponsored</span><br />
-      <iframe class="ad-frame-320" scrolling="no" title="ad"></iframe>
-    </div>
+  <div class="strip"><iframe class="ad-frame-320" scrolling="no" title="ad"></iframe></div>
 
-    <button id="installBtn" class="install-btn" type="button">📲 App အဖြစ် Install လုပ်မည်</button>
+  <div class="hero">
+    <span class="tag">✨ AI Dubbing · အခမဲ့</span>
+    <h2>ဗီဒီယိုကို <b>သင့်ဘာသာနဲ့</b><br>ပြောခိုင်းလိုက်ပါ</h2>
+    <p>ဗီဒီယိုတင်၊ ဘာသာနဲ့ အသံရွေး၊ ခလုတ်တစ်ချက်နှိပ်ရုံပါပဲ။</p>
+  </div>
 
-    <div class="quota-bar">
-      <div>ယနေ့ ဗီဒီယို ဘာသာပြန်ခွင့် ကျန်ရှိမှု: <span id="quotaCount" class="quota-badge">3 ကြိမ်</span></div>
-      <div style="color:var(--muted);font-size:0.8rem">နောက်တစ်ရက်မှာ ပြန်ရပါမည်</div>
-    </div>
+  <button id="installBtn" class="install" type="button">📲 App အဖြစ် Install လုပ်မည်</button>
+  <button id="rewardBtn" class="reward" type="button">🎁 ကြော်ငြာကြည့်ပြီး Bonus ယူရန်</button>
 
-    <button id="rewardBtn" class="reward-btn" type="button">🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ထပ်ရယူမည် (0/5)</button>
+  <div class="tabs">
+    <button type="button" class="tab-btn active" data-tab="video">🎬 Video Dubbing</button>
+    <button type="button" class="tab-btn" data-tab="text">📝 Text Translate</button>
+  </div>
 
-    <div class="tabs">
-      <button type="button" class="tab-btn active" data-tab="video">Video Dubbing</button>
-      <button type="button" class="tab-btn" data-tab="text">Text Translate (အခမဲ့)</button>
-    </div>
-
-    <!-- Video Tab -->
-    <section id="tab-video" class="card">
-      <form id="videoForm">
-        <div class="grid-3">
-          <div>
-            <label for="sourceLang">မူရင်းဘာသာ</label>
-            <select id="sourceLang">
-              <option value="auto" selected>Auto Detect</option>
-              <option value="en">English</option>
-              <option value="th">Thai</option>
-              <option value="zh">Chinese</option>
-              <option value="my">Burmese</option>
-            </select>
-          </div>
-          <div>
-            <label for="targetLang">ပြန်ဆိုမည့်ဘာသာ</label>
-            <select id="targetLang">
-              <option value="my" selected>Myanmar (မြန်မာ)</option>
-              <option value="th">Thai (ထိုင်း)</option>
-              <option value="en">English (အင်္ဂလိပ်)</option>
-              <option value="zh">Chinese (တရုတ်)</option>
-            </select>
-          </div>
-          <div>
-            <label for="voiceSelect">အသံ (Default Voice)</label>
-            <select id="voiceSelect">
-              <option value="male" selected>Male (ယောက်ျားသံ)</option>
-              <option value="female">Female (မိန်းကလေးသံ)</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="file-box">
-          <label for="videoInput">ဗီဒီယိုဖိုင် ရွေးချယ်ပါ (၅ မိနစ်အောက် / 100MB အောက် MP4 / MOV)</label>
+  <section id="tab-video">
+    <form id="videoForm">
+      <div class="card">
+        <p class="step"><em>📁</em> ဗီဒီယို ရွေးပါ</p>
+        <label class="drop" id="dropZone" for="videoInput">
+          <div class="ic">🎬</div>
+          <strong>ဗီဒီယို ရွေးရန် နှိပ်ပါ</strong>
+          <span>MP4 / MOV · ၅ မိနစ်အောက် · 100MB အောက်</span>
           <input id="videoInput" type="file" accept="video/*" required />
-          <div id="fileInfo" class="file-info"></div>
-        </div>
+        </label>
+        <div id="fileInfo" class="file-info"></div>
+      </div>
 
-        <button id="videoBtn" type="submit" class="primary-btn">ဗီဒီယို ဘာသာပြန်မည်</button>
-      </form>
-
-      <div id="videoProgressWrap" class="progress-wrap">
-        <div id="videoStatusText" class="status-text">စတင်နေပါသည်...</div>
-        <div id="coldStartHint" class="cold-hint">⏳ AI Server စတင်နှိုးနေပါသည် (ပထမအကြိမ် စက္ကန့် ၃၀–၆၀ ကြာနိုင်ပါသည်)...</div>
-        <div class="progress-bar-bg"><div id="videoProgressBar" class="progress-bar-fill"></div></div>
-
-        <div class="ad-box">
-          <span class="ad-label">Sponsored</span>
-          <iframe class="ad-frame" scrolling="no" title="ad"></iframe>
+      <div class="card">
+        <p class="step"><em>🌐</em> ဘာသာ ရွေးပါ</p>
+        <div class="langs">
+          <div><label class="l" for="sourceLang">မူရင်း</label>
+            <select id="sourceLang"><option value="auto" selected>🌐 Auto Detect</option><option value="en">🇬🇧 English</option><option value="th">🇹🇭 Thai</option><option value="zh">🇨🇳 Chinese</option><option value="my">🇲🇲 Burmese</option></select></div>
+          <div class="ar">➜</div>
+          <div><label class="l" for="targetLang">ပြန်ဆိုမည့်</label>
+            <select id="targetLang"><option value="my" selected>🇲🇲 မြန်မာ</option><option value="th">🇹🇭 ထိုင်း</option><option value="en">🇬🇧 အင်္ဂလိပ်</option><option value="zh">🇨🇳 တရုတ်</option></select></div>
         </div>
       </div>
 
-      <div id="videoError" class="error-box"></div>
-
-      <div id="videoResult" class="result-box">
-        <video id="resultVideo" controls playsinline></video>
-        <div class="actions">
-          <a id="downloadLink" class="download-btn" href="#" download="soe-translated.mp4" rel="noopener">ဗီဒီယို Download ဆွဲရန်</a>
-          <button id="copyVideoScriptBtn" type="button" class="copy-btn" style="margin-top:0;">📋 စာသားကူးယူမည်</button>
+      <div class="card">
+        <p class="step"><em>🎙️</em> အသံ ရွေးပါ</p>
+        <input type="hidden" id="voiceSelect" value="male" />
+        <div class="seg" id="voiceSeg">
+          <button type="button" data-v="male" class="on"><i>👨</i><b>ယောက်ျားသံ</b><small>Male</small></button>
+          <button type="button" data-v="female"><i>👩</i><b>မိန်းကလေးသံ</b><small>Female</small></button>
         </div>
-
-        <div class="ad-box">
-          <span class="ad-label">Sponsored</span>
-          <iframe class="ad-frame" scrolling="no" title="ad"></iframe>
-        </div>
-
-        <div id="resultScript" class="script-box"></div>
       </div>
-    </section>
 
-    <!-- Text Tab -->
-    <section id="tab-text" class="card hidden">
-      <form id="textForm">
-        <div class="grid-2">
-          <div>
-            <label for="textSourceLang">မူရင်းဘာသာ</label>
-            <select id="textSourceLang">
-              <option value="auto" selected>Auto Detect</option>
-              <option value="en">English</option>
-              <option value="th">Thai</option>
-              <option value="zh">Chinese</option>
-              <option value="my">Burmese</option>
-            </select>
-          </div>
-          <div>
-            <label for="textTargetLang">ပြန်ဆိုမည့်ဘာသာ</label>
-            <select id="textTargetLang">
-              <option value="my" selected>Myanmar (မြန်မာ)</option>
-              <option value="th">Thai (ထိုင်း)</option>
-              <option value="en">English (အင်္ဂလိပ်)</option>
-              <option value="zh">Chinese (တရုတ်)</option>
-            </select>
-          </div>
-        </div>
+      <button id="videoBtn" type="submit" class="go">✨ ဘာသာပြန်မည်</button>
+    </form>
 
-        <div class="file-box">
-          <label for="sourceText">ဘာသာပြန်မည့် စာသား</label>
-          <textarea id="sourceText" placeholder="ဒီနေရာမှာ စာသား ရိုက်ထည့်ပါ..." required></textarea>
-        </div>
-
-        <button id="textBtn" type="submit" class="primary-btn">စာသား ဘာသာပြန်မည်</button>
-      </form>
-
-      <div id="textError" class="error-box"></div>
-      <div id="textWrap" class="hidden">
-        <div id="textResult" class="script-box"></div>
-        <button id="copyBtn" type="button" class="copy-btn">📋 ကူးယူမည်</button>
-      </div>
-    </section>
-
-    <p class="note">
-      ကြော်ငြာများကို မနှိပ်ဘဲ အသုံးပြုနိုင်ပါသည်။<br />
-      AI Server စတင်ရန် ပထမအကြိမ် စက္ကန့် ၃၀–၆၀ ကြာနိုင်ပါသည်။<br />
-      © 2026 SOE AI TRANSLATOR
-    </p>
-  </div>
-
-  <!-- Reward ad modal -->
-  <div id="rewardModal" class="modal-bg">
-    <div class="modal">
-      <h3>🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ရယူပါ</h3>
-      <p id="rewardHint">ခဏစောင့်ပါ...</p>
-      <iframe id="rewardFrame" class="ad-frame" scrolling="no" title="ad"></iframe>
-      <div class="modal-actions">
-        <button id="closeModalBtn" type="button">ပိတ်မည်</button>
-        <button id="claimBtn" type="button" disabled>ရယူမည်</button>
-      </div>
+    <div id="videoProgressWrap" class="card prog" style="margin-top:14px">
+      <div class="pct" id="pctNum">0%</div>
+      <div class="bar"><div id="videoProgressBar"></div></div>
+      <div id="videoStatusText" class="stx">စတင်နေပါသည်...</div>
+      <div id="coldStartHint" class="cold">⏳ AI Server နှိုးနေပါသည် (ပထမအကြိမ် စက္ကန့် ၃၀–၆၀ ကြာနိုင်)...</div>
+      <div class="ad"><small>Sponsored</small><iframe class="ad-frame" scrolling="no" title="ad"></iframe></div>
     </div>
-  </div>
 
-  <script>
+    <div id="videoError" class="err"></div>
+
+    <div id="videoResult" class="card res" style="margin-top:14px">
+      <p class="step" style="color:var(--ok)"><em>✅</em> ပြီးပါပြီ</p>
+      <video id="resultVideo" controls playsinline></video>
+      <div class="acts">
+        <a id="downloadLink" class="dl" href="#" download="soe-translated.mp4" rel="noopener">⬇️ Download</a>
+        <button id="copyVideoScriptBtn" type="button" class="cp">📋 စာသားကူးမည်</button>
+      </div>
+      <div class="ad"><small>Sponsored</small><iframe class="ad-frame" scrolling="no" title="ad"></iframe></div>
+      <div id="resultScript" class="script"></div>
+    </div>
+  </section>
+
+  <section id="tab-text" class="hidden">
+    <form id="textForm">
+      <div class="card">
+        <div class="langs">
+          <div><label class="l" for="textSourceLang">မူရင်း</label>
+            <select id="textSourceLang"><option value="auto" selected>🌐 Auto Detect</option><option value="en">🇬🇧 English</option><option value="th">🇹🇭 Thai</option><option value="zh">🇨🇳 Chinese</option><option value="my">🇲🇲 Burmese</option></select></div>
+          <div class="ar">➜</div>
+          <div><label class="l" for="textTargetLang">ပြန်ဆိုမည့်</label>
+            <select id="textTargetLang"><option value="my" selected>🇲🇲 မြန်မာ</option><option value="th">🇹🇭 ထိုင်း</option><option value="en">🇬🇧 အင်္ဂလိပ်</option><option value="zh">🇨🇳 တရုတ်</option></select></div>
+        </div>
+        <label class="l" for="sourceText" style="margin-top:12px">စာသား</label>
+        <textarea id="sourceText" placeholder="ဘာသာပြန်မည့် စာသား ရိုက်ထည့်ပါ..." required></textarea>
+      </div>
+      <button id="textBtn" type="submit" class="go">စာသား ဘာသာပြန်မည်</button>
+    </form>
+    <div id="textError" class="err"></div>
+    <div id="textWrap" class="card hidden" style="margin-top:14px">
+      <div id="textResult" class="script" style="margin-top:0"></div>
+      <div class="acts"><button id="copyBtn" type="button" class="cp" style="grid-column:1/-1">📋 ကူးယူမည်</button></div>
+    </div>
+  </section>
+
+  <p class="note">ကြော်ငြာကို မနှိပ်ဘဲ သုံးနိုင်ပါသည်။ · © 2026 SOE AI TRANSLATOR</p>
+</div>
+
+<div id="rewardModal" class="mbg"><div class="modal">
+  <h3>🎁 ကြော်ငြာကြည့်ပြီး ၁ ကြိမ် ရယူပါ</h3>
+  <p id="rewardHint">ခဏစောင့်ပါ...</p>
+  <iframe id="rewardFrame" class="ad-frame" scrolling="no" title="ad"></iframe>
+  <div class="mact"><button id="closeModalBtn" type="button">ပိတ်မည်</button><button id="claimBtn" type="button" disabled>ရယူမည်</button></div>
+</div></div>
+
+<script>
     const API_BASE = "https://soe-ai-translator-app.onrender.com";
     const MAX_VIDEO_MB = 100;
 
@@ -334,11 +231,11 @@
     }
 
     /* ---------- လျှို့ဝှက် Admin ဝင်ပေါက် ----------
-       ခေါင်းစဉ် "SOE AI TRANSLATOR" ကို ၃ စက္ကန့်အတွင်း ၅ ခါ ဆက်တိုက်နှိပ်ပါ။
+       Logo ကို ၃ စက္ကန့်အတွင်း ၅ ခါ ဆက်တိုက်နှိပ်ပါ။
        ပထမအကြိမ် key တောင်းမယ်၊ ဖုန်းထဲမှာ မှတ်ထားပြီး နောက်တစ်ခါ တန်းဝင်မယ်။
        (key ကို ဒီဖိုင်ထဲ မရေးထားပါ၊ ဘယ်သူမှ source ကြည့်ပြီး မမြင်နိုင်ပါ) */
     (function adminSecretEntry() {
-      const title = document.querySelector("header h1");
+      const title = document.querySelector(".logo h1");
       if (!title) return;
       let taps = 0, timer = null;
       title.style.userSelect = "none";
@@ -357,7 +254,7 @@
         }
         window.open(`${API_BASE}/admin?key=${encodeURIComponent(key)}`, "_blank");
       });
-      // key မှားလို့ သိမ်းထားတာ ပြန်ဖျက်ချင်ရင် ခေါင်းစဉ်ကို ၁၀ စက္ကန့် ဖိထားပါ
+      // key မှားလို့ သိမ်းထားတာ ပြန်ဖျက်ချင်ရင် Logo ကို ၁၀ စက္ကန့် ဖိထားပါ
       let hold = null;
       title.addEventListener("touchstart", () => {
         hold = setTimeout(() => {
@@ -399,8 +296,9 @@
 <script data-cfasync="false" src="https://bancadeltempoidea.org/22/9c00a751d36bb3fd0fab385c7bd6777a"><\/script>
 </body></html>`;
 
-    function mountBannerFrames() {
-      document.querySelectorAll("iframe.ad-frame:not(#rewardFrame)").forEach((f) => { f.srcdoc = bannerHtml; });
+    // root မပေးရင် အားလုံး၊ ပေးရင် အဲဒီအထဲက ကြော်ငြာကိုပဲ (မြင်ရတဲ့အချိန် ပြန် load လုပ်ရန်)
+    function mountBannerFrames(root = document) {
+      root.querySelectorAll("iframe.ad-frame:not(#rewardFrame)").forEach((f) => { f.srcdoc = bannerHtml; });
     }
     mountBannerFrames();
 
@@ -476,8 +374,8 @@
         return;
       }
       clearVideoError();
-      rewardFrame.srcdoc = bannerHtml;
       rewardModal.classList.add("show");
+      rewardFrame.srcdoc = bannerHtml;
       claimBtn.disabled = true;
       let left = REWARD_WAIT_SECONDS;
       rewardHint.textContent = `ကြော်ငြာကို ${left} စက္ကန့် စောင့်ပါ...`;
@@ -523,6 +421,15 @@
       });
     });
 
+    /* ---------- Voice ရွေးခလုတ် ---------- */
+    document.querySelectorAll("#voiceSeg button").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll("#voiceSeg button").forEach((x) => x.classList.remove("on"));
+        b.classList.add("on");
+        document.getElementById("voiceSelect").value = b.dataset.v;
+      });
+    });
+
     /* ---------- File Selection Info ---------- */
     const videoInput = document.getElementById("videoInput");
     const fileInfo = document.getElementById("fileInfo");
@@ -540,6 +447,7 @@
     const videoProgressWrap = document.getElementById("videoProgressWrap");
     const videoProgressBar = document.getElementById("videoProgressBar");
     const videoStatusText = document.getElementById("videoStatusText");
+    const pctNum = document.getElementById("pctNum");
     const coldStartHint = document.getElementById("coldStartHint");
     const videoError = document.getElementById("videoError");
     const videoResult = document.getElementById("videoResult");
@@ -571,6 +479,8 @@
 
       resultScript.textContent = translatedText || "";
       videoResult.style.display = "block";
+      mountBannerFrames(videoResult);
+      videoResult.scrollIntoView({ behavior: "smooth", block: "start" });
     }
 
     downloadLink.addEventListener("click", async (e) => {
@@ -619,7 +529,8 @@
 
         const pct = Number(data.progress || 0);
         videoProgressBar.style.width = `${pct}%`;
-        videoStatusText.textContent = `${data.message || "လုပ်ဆောင်နေပါသည်..."} (${pct}%)`;
+        pctNum.textContent = `${pct}%`;
+        videoStatusText.textContent = data.message || "လုပ်ဆောင်နေပါသည်...";
 
         if (data.status === "error") {
           clearInterval(pollTimer);
@@ -668,8 +579,10 @@
       clearTimeout(coldStartTimer);
       videoBtn.disabled = true;
       videoProgressWrap.style.display = "block";
+      mountBannerFrames(videoProgressWrap);
       videoProgressBar.style.width = "2%";
-      videoStatusText.textContent = "Server သို့ ဗီဒီယိုတင်နေပါသည်... (2%)";
+      pctNum.textContent = "2%";
+      videoStatusText.textContent = "Server သို့ ဗီဒီယိုတင်နေပါသည်...";
 
       coldStartTimer = setTimeout(() => {
         coldStartHint.style.display = "block";
