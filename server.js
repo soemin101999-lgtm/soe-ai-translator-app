@@ -76,6 +76,8 @@ const SOFT_VOICE = process.env.SOFT_VOICE !== "false";
 const GEMINI_STYLE_PROMPT = process.env.GEMINI_STYLE_PROMPT === "true";
 // ဗီဒီယိုတစ်ခုလုံး အသံတစ်မျိုးတည်း (ရွေးထားတဲ့ အမျိုးသား/အမျိုးသမီး)။ SINGLE_VOICE=false ဆိုရင် အသံခွဲမယ်
 const SINGLE_VOICE = process.env.SINGLE_VOICE !== "false";
+// TTS_FALLBACK=false ဆိုရင် Edge မရတဲ့အခါ Gemini အသံနဲ့ မရောဘဲ error ပြမယ် (အသံတူစေရန်)
+const TTS_FALLBACK = process.env.TTS_FALLBACK !== "false";
 const MAX_VIDEO_SECONDS = 7 * 60;
 const MAX_UPLOAD_BYTES = 300 * 1024 * 1024;
 const TTS_SAMPLE_RATE = 24000;
@@ -189,7 +191,8 @@ app.get("/health", (req, res) => {
     geminiKeyCount: geminiKeys.length,
     hasGroqKey: Boolean(groqKey),
     hasFfmpeg: Boolean(ffmpegPath),
-    singleVoice: SINGLE_VOICE
+    singleVoice: SINGLE_VOICE,
+    ttsFallback: TTS_FALLBACK
   });
 });
 
@@ -370,22 +373,31 @@ function geminiStyle(profile) {
   return `Say ${SOFT_VOICE ? "softly and gently, " : ""}in the voice of ${profile.style}`;
 }
 
-async function synthChunk(text, voiceKey, dir, idx, target, tag = "B") {
+// state = job တစ်ခုအတွက် engine ကို lock လုပ်ထားမယ် (Edge/Gemini အသံ မရောစေရန်)
+async function synthChunk(text, voiceKey, dir, idx, target, tag = "B", state = {}) {
   const profile = profileFor(voiceKey, tag);
   const gem = () => ttsChunk(text, profile.gem, geminiStyle(profile));
+  const edge = () => edgeWithRetry(text, profile, dir, idx, target);
+
+  if (state.useGemini) return gem();
+  if (state.useEdge) return edge();
+
   if (TTS_PRIORITY === "gemini" && geminiKeys.length) {
     try {
       return await gem();
     } catch (err) {
-      console.error("Gemini TTS failed, falling back to Edge:", err.message);
-      return await edgeWithRetry(text, profile, dir, idx, target);
+      console.error("Gemini TTS failed, switching to Edge:", err.message);
+      if (!TTS_FALLBACK) throw err;
+      state.useEdge = true;
+      return await edge();
     }
   }
   try {
-    return await edgeWithRetry(text, profile, dir, idx, target);
+    return await edge();
   } catch (err) {
-    console.error("Edge TTS failed twice, falling back to Gemini:", err.message);
-    if (!geminiKeys.length) throw err;
+    console.error("Edge TTS failed twice:", err.message);
+    if (!geminiKeys.length || !TTS_FALLBACK) throw err;
+    state.useGemini = true;
     return await gem();
   }
 }
@@ -542,11 +554,11 @@ function autoTime(segments, sp) {
   });
 }
 
-async function synthSegment(seg, dir, idx, target) {
+async function synthSegment(seg, dir, idx, target, state = {}) {
   const pieces = splitForTts(seg.text, 450);
   const outs = [];
   for (let k = 0; k < pieces.length; k++) {
-    outs.push(await synthChunk(pieces[k], seg.voiceKey, dir, `${idx}_${k}`, target, seg.tag));
+    outs.push(await synthChunk(pieces[k], seg.voiceKey, dir, `${idx}_${k}`, target, seg.tag, state));
   }
   return { pcm: Buffer.concat(outs.map((o) => o.pcm)), rate: outs[0].rate };
 }
@@ -1007,12 +1019,13 @@ async function processJob(job, file, opts) {
 
     /* ---- TTS ---- */
     const parts = new Array(timed.length);
+    const ttsState = {}; // job တစ်ခုလုံး engine တစ်ခုတည်း lock လုပ်ရန်
     let nextT = 0, doneT = 0;
     const worker = async () => {
       while (true) {
         const i = nextT++;
         if (i >= timed.length) return;
-        parts[i] = await synthSegment(timed[i], dir, i, opts.targetLanguage);
+        parts[i] = await synthSegment(timed[i], dir, i, opts.targetLanguage, ttsState);
         doneT++;
         setJob(job, {
           progress: 35 + Math.round((doneT / timed.length) * 45),
@@ -1088,10 +1101,11 @@ app.post("/api/translate", rateLimit, upload.single("video"), (req, res) => {
   };
   jobs.set(jobId, job);
 
+  const voiceInput = String(req.body?.voice || "male").toLowerCase();
   const opts = {
     sourceLanguage: req.body?.sourceLanguage || "auto",
     targetLanguage: TARGETS[req.body?.targetLanguage] ? req.body.targetLanguage : "my",
-    voice: req.body?.voice || "male"
+    voice: ["female", "f", "g", "girl", "woman"].includes(voiceInput) ? "female" : "male"
   };
   enqueue(job, req.file, opts);
   return res.json({ jobId });
